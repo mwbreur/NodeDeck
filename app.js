@@ -55,6 +55,7 @@ const AppRouter = {
           const userId = editBtn.getAttribute('data-edit-id');
           if (typeof Toast !== 'undefined') Toast.show(`Modifying context parameters for ID: ${userId}`, "info");
           return;
+        }
 
         // --- DELETE USER WORKFLOW DELEGATION ---
         const deleteBtn = target.closest('[data-delete-id]');
@@ -70,7 +71,6 @@ const AppRouter = {
             }
           }
           return;
-        }
         }
 
         if (target.id === 'openCreateUserBtn') {
