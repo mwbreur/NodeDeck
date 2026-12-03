@@ -1,5 +1,15 @@
 // Central repository for the application view templates
 const PORTAL_VIEWS = {
+  escapeHtml: function(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[character]);
+  },
+
   dashboard: `
     <div class="space-y-6">
       <h2 class="text-3xl font-bold tracking-tight text-slate-800">Dashboard Insights</h2>
@@ -56,16 +66,16 @@ const PORTAL_VIEWS = {
       rowsHtml += `
         <tr class="border-b border-slate-100 hover:bg-slate-50/50 transition">
           <td class="px-6 py-4 text-sm font-bold text-slate-700">#${user.id}</td>
-          <td class="px-6 py-4 text-sm font-medium text-slate-800">${user.name}</td>
-          <td class="px-6 py-4 text-sm text-slate-500">${user.email}</td>
+          <td class="px-6 py-4 text-sm font-medium text-slate-800">${this.escapeHtml(user.name)}</td>
+          <td class="px-6 py-4 text-sm text-slate-500">${this.escapeHtml(user.email)}</td>
           <td class="px-6 py-4 text-sm">
             <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${user.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
-              ${user.status}
+              ${this.escapeHtml(user.status)}
             </span>
           </td>
           <td class="px-6 py-4 text-sm flex items-center gap-4">
             <button data-edit-id="${user.id}" class="text-blue-600 hover:text-blue-800 font-semibold cursor-pointer text-xs">Modify Record</button>
-            <button data-delete-id="${user.id}" data-user-name="${user.name}" class="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer text-xs">Delete</button>
+            <button data-delete-id="${user.id}" data-user-name="${this.escapeHtml(user.name)}" class="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer text-xs">Delete</button>
           </td>
         </tr>
       `;
