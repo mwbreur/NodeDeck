@@ -1,45 +1,375 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<style>
-  @keyframes fadeOut {
-    from { opacity: 1; transform: scale(1); }
-    to { opacity: 0; transform: scale(0.95); }
-  }
-  .animate-toast-fade {
-    animation: fadeOut 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  }
-</style>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Modern Management Portal</title>
-  <!-- Highly compatible style processing framework CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect x=%274%27 y=%274%27 width=%2792%27 height=%2792%27 rx=%2722%27 fill=%27%2305070f%27 stroke=%27%2322d3ee%27 stroke-width=%276%27/%3E%3Cpolygon points=%2756,16 26,55 48,55 42,84 74,44 52,44%27 fill=%27%2322d3ee%27/%3E%3C/svg%3E">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#05070f">
+    <meta name="description" content="NEXUS — a modern, techy dashboard for your homelab: every host, service and tool in one place.">
+    <title>NEXUS // HomeLab Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=10">
 </head>
-<body class="bg-slate-100 font-sans antialiased min-h-screen flex items-center justify-center p-4">
+<body>
+    <canvas id="bg-canvas" aria-hidden="true"></canvas>
+    <div class="bg-vignette" aria-hidden="true"></div>
+    <div class="bg-horizon" aria-hidden="true"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
 
-  <!-- Main Portal Shell -->
-  <div class="w-full max-w-6xl bg-white rounded-xl shadow-xl overflow-hidden flex flex-col md:flex-row min-h-[600px]">
-    
-    <!-- Sidebar Container (Injected by sidebar.js) -->
-    <aside id="sidebar-container" class="w-full md:w-64 bg-slate-900 text-slate-100 flex flex-col"></aside>
+    <header class="site-header">
+        <a class="brand" href="#top" aria-label="NEXUS HomeLab Portal home">
+            <svg class="brand-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+                <rect x="4" y="4" width="92" height="92" rx="22" stroke="#22d3ee" stroke-width="6" fill="#05070f"/>
+                <polygon points="56,16 26,55 48,55 42,84 74,44 52,44" fill="#22d3ee"/>
+            </svg>
+            <span class="brand-text">
+                <span class="brand-title">NEXUS</span>
+                <span class="brand-sub">HomeLab Portal · portal.mwbreur.eu</span>
+            </span>
+        </a>
+        <div class="header-right">
+            <span class="header-status" title="Services overview">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span id="service-count">14 services</span>
+            </span>
+            <span class="header-clock" id="hdr-clock" role="timer" aria-label="Local time"></span>
+            <a class="header-link" href="#topology">Topology</a>
+            <button class="pal-open" id="pal-open" type="button" aria-label="Open command palette">⌘K</button>
+            <button class="admin-open" id="admin-open" type="button" aria-label="Open admin panel" title="Admin — edit services &amp; choose GitHub repos">⚙ Admin</button>
+        </div>
+    </header>
 
-    <!-- Main Content Area -->
-    <div class="flex-1 flex flex-col">
-      <!-- Header Container (Injected by header.js) -->
-      <header id="header-container"></header>
-      
-      <!-- Dynamic Views Container (Injected by app.js) -->
-      <main id="main-content" class="p-6 flex-1 bg-slate-50"></main>
+    <main class="page" id="top">
+        <section class="hero">
+            <p class="hero-kicker">// INTERNAL NETWORK · 192.168.1.0/24</p>
+            <div class="hero-scene">
+            <h1 class="hero-title">Your HomeLab,<br><span class="grad-text">One Dashboard.</span></h1>
+            <p class="hero-sub">Every node you've ever logged in — served, hosted, running since boot — behind one door, with live status before the page finishes painting.</p>
+            <div class="hero-floor" aria-hidden="true"></div>
+            </div>
+            <div class="hero-stats">
+                <div class="stat"><span class="stat-num">4</span><span class="stat-label">Hosts</span></div>
+                <div class="stat"><span class="stat-num" id="hero-service-count">14</span><span class="stat-label">Services</span></div>
+                <div class="stat"><span class="stat-num">1</span><span class="stat-label">Firewall</span></div>
+                <div class="stat"><span class="stat-num">24/7</span><span class="stat-label">Uptime</span></div>
+            </div>
+        </section>
+
+        <section class="services" id="services" aria-labelledby="services-heading">
+            <div class="section-head reveal">
+                <span class="section-eyebrow">01 — Services</span>
+                <h2 id="services-heading">Services &amp; Hosts</h2>
+                <span class="section-line" aria-hidden="true"></span>
+            </div>
+            <div class="controls">
+                <div class="filter-pills" id="filter-pills" role="group" aria-label="Filter services by host">
+                    <button class="pill is-active" data-filter="all" type="button">All <span class="pill-count">14</span></button>
+                    <button class="pill" data-filter="ubuntu" type="button">Ubuntu .2 <span class="pill-count">4</span></button>
+                    <button class="pill" data-filter="truenas" type="button">TrueNAS .5 <span class="pill-count">6</span></button>
+                    <button class="pill" data-filter="lan" type="button">LAN .1/.8/.9 <span class="pill-count">3</span></button>
+                    <button class="pill" data-filter="tooling" type="button">Portal Tooling <span class="pill-count">1</span></button>
+                </div>
+                <label class="search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input id="search-input" type="text" placeholder="Search services, IPs…" aria-label="Search services" autocomplete="off" spellcheck="false">
+                </label>
+            </div>
+            <div class="card-grid reveal" id="card-grid">
+        <a class="card" data-host="lan" data-status="unknown" href="http://pfsense.mwbreur.eu" target="_blank" rel="noopener" aria-label="pfSense Firewall — Primary home gateway firewall managing network isolation, WAN tunnels and hardware DHCP pools.">
+            <div class="card-icon"><img src="icons/pfsense.svg" alt="pfSense Firewall icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">pfSense Firewall</h3>
+                <p class="card-desc">Primary home gateway firewall managing network isolation, WAN tunnels and hardware DHCP pools.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.1</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="ubuntu" data-status="unknown" href="http://adguard.mwbreur.eu" target="_blank" rel="noopener" aria-label="AdGuard Home — Network-wide ad-blocking engine and split-horizon internal DNS authoritative path manager.">
+            <div class="card-icon"><img src="icons/adguard-home.svg" alt="AdGuard Home icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">AdGuard Home</h3>
+                <p class="card-desc">Network-wide ad-blocking engine and split-horizon internal DNS authoritative path manager.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.2</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="truenas" data-status="unknown" href="http://192.168.1.5:30020" target="_blank" rel="noopener" aria-label="Nginx Proxy Manager — Internal network control hub routing SSL configurations and upstream app proxies safely.">
+            <div class="card-icon"><img src="icons/nginx-proxy-manager.svg" alt="Nginx Proxy Manager icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Nginx Proxy Manager</h3>
+                <p class="card-desc">Internal network control hub routing SSL configurations and upstream app proxies safely.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.5</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="ubuntu" data-timeout="45000" href="https://haven.mwbreur.eu" target="_blank" rel="noopener" aria-label="Haven — Dedicated internal service host on the home network.">
+            <div class="card-icon"><img src="icons/haven.png" alt="Haven icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Haven</h3>
+                <p class="card-desc">Dedicated internal service host on the home network.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.2</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="ubuntu" href="https://portainer.mwbreur.eu" target="_blank" rel="noopener" aria-label="Portainer — Docker container orchestration engine, monitoring stacks and environment deployments.">
+            <div class="card-icon"><img src="icons/portainer.svg" alt="Portainer icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Portainer</h3>
+                <p class="card-desc">Docker container orchestration engine, monitoring stacks and environment deployments.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.2</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="ubuntu" href="https://192.168.1.2:11443" target="_blank" rel="noopener" aria-label="UniFi OS Console — Hardware controllers, network switch configurations, access points and routing metrics.">
+            <div class="card-icon"><img src="icons/unifi.svg" alt="UniFi OS Console icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">UniFi OS Console</h3>
+                <p class="card-desc">Hardware controllers, network switch configurations, access points and routing metrics.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.2</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="truenas" href="https://cloud.mwbreur.eu" target="_blank" rel="noopener" aria-label="OpenCloud — Self-hosted cloud to access and manage files remotely.">
+            <div class="card-icon"><img src="icons/opencloud.svg" alt="OpenCloud icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">OpenCloud</h3>
+                <p class="card-desc">Self-hosted cloud to access and manage files remotely.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.5</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="truenas" href="https://ha.mwbreur.eu" target="_blank" rel="noopener" aria-label="Home Assistant — Smart household platform backend handling home automation, IoT triggers and dashboard pipelines.">
+            <div class="card-icon"><img src="icons/home-assistant.svg" alt="Home Assistant icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Home Assistant</h3>
+                <p class="card-desc">Smart household platform backend handling home automation, IoT triggers and dashboard pipelines.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.5</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="truenas" href="https://chat.mwbreur.eu" target="_blank" rel="noopener" aria-label="Mattermost — Self-hosted team chat and collaboration hub for the whole homelab.">
+            <div class="card-icon"><img src="icons/mattermost.svg" alt="Mattermost icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Mattermost</h3>
+                <p class="card-desc">Self-hosted team chat and collaboration hub for the whole homelab.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.5</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="truenas" href="https://truenas.mwbreur.eu" target="_blank" rel="noopener" aria-label="TrueNAS Host — Dedicated NAS hosting files and network shares alongside Docker containers.">
+            <div class="card-icon"><img src="icons/truenas.svg" alt="TrueNAS icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">TrueNAS Host</h3>
+                <p class="card-desc">Dedicated NAS hosting files and network shares alongside Docker containers.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.5</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="truenas" href="https://status.mwbreur.eu" target="_blank" rel="noopener" aria-label="Uptime Kuma — Public monitoring matrix attached directly to the internal Portainer headless runner.">
+            <div class="card-icon"><img src="icons/uptime-kuma.svg" alt="Uptime Kuma icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Uptime Kuma</h3>
+                <p class="card-desc">Public monitoring matrix attached directly to the internal Portainer headless runner.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.5</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="lan" href="https://unsloth.mwbreur.eu" target="_blank" rel="noopener" aria-label="Unsloth Host — Dedicated processing hardware cluster assigned to high-performance local web applications.">
+            <div class="card-icon"><img src="icons/unsloth.svg" alt="Unsloth icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Unsloth Host</h3>
+                <p class="card-desc">Dedicated processing hardware cluster assigned to high-performance local web applications.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.8</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        <a class="card" data-host="lan" href="https://dsm.mwbreur.eu" target="_blank" rel="noopener" aria-label="Synology — Network-attached storage — shared folders, backups and services for the whole homelab.">
+            <div class="card-icon"><img src="icons/synology.svg" alt="Synology icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Synology</h3>
+                <p class="card-desc">Network-attached storage — shared folders, backups and services for the whole homelab.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">192.168.1.9</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+                </a>
+        <a class="card card-editor" data-host="tooling" href="https://portal-editor.mwbreur.eu/" target="_blank" rel="noopener" aria-label="Portal Editor — Online file editor — edit and create temporary files, copy/paste, move files and update the main portal.">
+            <div class="card-icon"><img src="icons/code.svg" alt="Portal Editor icon" loading="lazy"></div>
+            <div class="card-body">
+                <h3 class="card-name">Portal Editor</h3>
+                <p class="card-desc">Online file editor — edit and create temporary files, copy/paste, move files and update the main portal.</p>
+            </div>
+            <div class="card-meta">
+                <span class="ip-chip">portal-editor.mwbreur.eu</span>
+                <span class="ext-arrow" aria-hidden="true">↗</span>
+            </div>
+        </a>
+        </div>
+    </section>
+
+        <section class="topology" id="topology" aria-labelledby="topology-heading">
+            <div class="section-head reveal">
+                <span class="section-eyebrow">02 — Network</span>
+                <h2 id="topology-heading">Network Topology</h2>
+                <span class="section-line" aria-hidden="true"></span>
+            </div>
+            <div class="topology-frame reveal">
+                <svg id="topology-svg" viewBox="0 0 1200 660" role="img" aria-label="Network topology: pfSense firewall (192.168.1.1) routes through the Juniper EX4200 switch (switch.mwbreur.eu, 192.168.1.6) to four hosts — Ubuntu Server 26.04 Docker host (192.168.1.2: AdGuard Home, Haven, Portainer, UniFi OS Console, Alpine WebServer, Whatsupdocker), TrueNAS (192.168.1.5: Home Assistant, Mattermost, Nginx Proxy Manager, OpenCloud, Uptime Kuma, Vaultwarden), Ubuntu Server 26.04 Unsloth Studio host (192.168.1.8) and Synology (192.168.1.9).">
+                    <defs>
+                        <linearGradient id="edge-grad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0" stop-color="#22d3ee" stop-opacity="0.55"/>
+                            <stop offset="1" stop-color="#34d399" stop-opacity="0.35"/>
+                        </linearGradient>
+                    </defs>
+                    <g id="edges-layer" fill="none" stroke="url(#edge-grad)" stroke-width="2.5" stroke-linecap="round">
+                        <path id="edge-wan"    d="M600,86 L600,116"/>
+                        <path id="edge-pf-sw"   d="M600,182 L600,246"/>
+                        <path id="edge-h0"      d="M600,312 C600,356 165,350 165,398"/>
+                        <path id="edge-h1"      d="M600,312 C600,356 455,350 455,398"/>
+                        <path id="edge-h2"      d="M600,312 C600,356 745,350 745,398"/>
+                        <path id="edge-h3"      d="M600,312 C600,356 1035,350 1035,398"/>
+                    </g>
+                    <g id="nodes-layer"></g>
+                    <g id="particles-layer"></g>
+                </svg>
+                <div class="topology-legend" aria-hidden="true">
+                    <span class="legend-item"><span class="legend-dot legend-out"></span>Request out</span>
+                    <span class="legend-item"><span class="legend-dot legend-back"></span>Response back</span>
+                </div>
+                <p class="topology-caption">pfSense (192.168.1.1) routes all traffic through the Juniper EX4200 switch to every host on the LAN — live traffic flow shown as animated pulses, outbound and inbound.</p>
+            </div>
+        </section>
+
+        <section class="projects" id="projects" aria-labelledby="projects-heading">
+            <div class="section-head reveal">
+                <span class="section-eyebrow">03 — GitHub</span>
+                <h2 id="projects-heading">What He's Building</h2>
+                <span class="section-line" aria-hidden="true"></span>
+            </div>
+            <p class="section-sub reveal">Live from github.com/mwbreur — networking tools, a C++20/CUDA inference engine and more.</p>
+            <div class="card-grid repo-grid reveal" id="repo-grid"></div>
+        </section>
+
+        <section class="downloads" id="downloads" aria-labelledby="downloads-heading">
+            <div class="section-head reveal">
+                <span class="section-eyebrow">04 — Tools</span>
+                <h2 id="downloads-heading">Downloads</h2>
+                <span class="section-line" aria-hidden="true"></span>
+            </div>
+            <ul class="download-list reveal">
+                <li class="download-row">
+                    <a href="https://portal.mwbreur.eu/CyberTracker2026.exe" target="_blank" rel="noopener"><span class="dl-icon">⚙️</span><span class="dl-name">CyberTracker2026.exe</span><span class="dl-meta">v2026 · .EXE · 11.9 MB</span></a>
+                </li>
+                <li class="download-row">
+                    <a href="https://portal.mwbreur.eu/backup-script.sh" target="_blank" rel="noopener"><span class="dl-icon"><img src="icons/code.svg" alt="" loading="lazy"></span><span class="dl-name">backup-script.sh</span><span class="dl-meta">Shell script · 1.4 KB</span></a>
+                    <button class="copy-btn" type="button" data-copy="curl -O https://portal.mwbreur.eu/backup-script.sh" aria-label="Copy curl command for backup-script.sh"><span class="copy-btn-label">Copy curl</span></button>
+                </li>
+                <li class="download-row">
+                    <a href="https://portal.mwbreur.eu/docker-compose-template.yaml" target="_blank" rel="noopener"><span class="dl-icon"><img src="icons/docker.svg" alt="" loading="lazy"></span><span class="dl-name">docker-compose-template.yaml</span><span class="dl-meta">Compose template · 1.5 KB</span></a>
+                    <button class="copy-btn" type="button" data-copy="curl -O https://portal.mwbreur.eu/docker-compose-template.yaml" aria-label="Copy curl command for docker-compose-template.yaml"><span class="copy-btn-label">Copy curl</span></button>
+               </li>
+           </ul>
+       </section>
+        <div class="scroll-cue" aria-hidden="true">
+                <span>Scroll</span>
+                <div class="scroll-cue-line"></div>
+           </div>
+        </main>
+        <footer class="site-footer">
+        <span>NEXUS — self-hosted &amp; maintained in-house</span>
+        <span class="footer-sep" aria-hidden="true">•</span>
+        <span>Built with ♥ and a lot of Docker</span>
+    </footer>
+
+    <!-- console boot overlay -->
+    <div class="boot" id="boot" aria-hidden="true">
+        <div class="boot-brand">NEXUS CONSOLE</div>
+        <pre class="boot-log" id="boot-log" role="log" aria-live="off"></pre>
+        <span class="boot-skip">esc to skip</span>
     </div>
 
-  </div>
+    <!-- admin panel -->
+    <div class="admin-scrim" id="admin-scrim" hidden></div>
+    <section class="admin-modal" id="admin-modal" aria-modal="true" aria-label="Admin panel" hidden>
+        <header class="admin-head">
+            <h2>⚙ Admin</h2>
+            <span class="admin-tag">LOCAL · per browser</span>
+            <button class="admin-close" id="admin-close" type="button" aria-label="Close admin panel">✕</button>
+        </header>
+        <nav class="admin-tabs" role="tablist">
+            <button class="admin-tab is-active" data-tab="services" type="button" role="tab">Services &amp; Cards</button>
+            <button class="admin-tab" data-tab="repos" type="button" role="tab">GitHub Repos</button>
+        </nav>
+        <div class="admin-body">
+            <div class="admin-panel" id="admin-panel-services" role="tabpanel">
+                <p class="admin-hint">Edit your services — rename, reword, relink or remove them. Add new ones below. Changes are saved to this browser's local storage and apply immediately on Save.</p>
+                <div id="admin-cards"></div>
+                <form class="admin-add" id="admin-add-form" novalidate>
+                    <div class="admin-field"><label for="new-name">Name</label><input id="new-name" type="text" placeholder="e.g. Home Assistant" required></div>
+                    <div class="admin-field"><label for="new-host">Host</label><input id="new-host" type="text" placeholder="e.g. ubuntu" list="host-options"></div>
+                    <div class="admin-field" style="grid-column: 1 / -1"><label for="new-desc">Description</label><input id="new-desc" type="text" placeholder="One line about what it is"></div>
+                    <div class="admin-field"><label for="new-url">URL</label><input id="new-url" type="text" placeholder="https://…"></div>
+                    <div class="admin-field"><label for="new-ip">IP / address</label><input id="new-ip" type="text" placeholder="192.168.1.x"></div>
+                    <div class="admin-field" style="grid-column: 1 / -1"><label for="new-icon">Icon path (icons/…) or leave blank for a glyph</label><input id="new-icon" type="text" placeholder="icons/home-assistant.svg"></div>
+                    <button class="admin-btn" type="submit" style="grid-column: 1 / -1">+ Add service</button>
+                </form>
+                <datalist id="host-options"><option value="ubuntu"></option><option value="truenas"></option><option value="lan"></option><option value="tooling"></option></datalist>
+            </div>
+            <div class="admin-panel" id="admin-panel-repos" role="tabpanel" hidden>
+                <p class="admin-hint">Choose which repositories appear in the “What He’s Building” section. The list is pulled live from GitHub; unticked repos are hidden on Save.</p>
+                <div id="admin-repos"><p class="admin-note">Loading repositories…</p></div>
+            </div>
+        </div>
+        <footer class="admin-foot">
+            <span class="admin-note" id="admin-status"></span>
+            <span class="spacer"></span>
+            <button class="admin-btn ghost" id="admin-reset" type="button">Reset to defaults</button>
+            <button class="admin-btn" id="admin-save" type="button">Save changes</button>
+        </footer>
+    </section>
 
-  <!-- Load Module Scripts -->
-  <script src="templates.js"></script>
-  <script src="toast.js"></script>
-  <script src="sidebar.js"></script>
-  <script src="header.js"></script>
-  <script src="app.js"></script>
+    <!-- command palette -->
+    <div class="pal-scrim" id="pal-scrim" hidden></div>
+    <section class="pal" id="pal" aria-modal="true" aria-label="Command palette" hidden>
+        <input class="pal-input" id="pal-input" type="text" placeholder="search the lab…" autocomplete="off" spellcheck="false" aria-label="Filter commands">
+        <ul class="pal-list" id="pal-list" role="listbox" aria-label="Commands"></ul>
+        <p class="pal-hint" aria-hidden="true"><span>↑↓ move</span><span>⏎ open</span><span>esc close</span></p>
+    </section>
+
+    <!-- corner HUD -->
+    <div class="hud" aria-hidden="true">
+        <span class="hud-row"><span class="hud-pip"></span>UPTIME <span id="hud-up">00:00</span></span>
+        <span class="hud-row"><span class="hud-pip hud-pip-ok" id="hud-ping-pip"></span>LINK <span id="hud-lat">–</span></span>
+    </div>
+
+    <script src="app.js?v=12"></script>
+
 </body>
 </html>

@@ -1,186 +1,1056 @@
-/**
- * Modern Management Portal - Core Router & State Manager
- */
-const AppRouter = {
-  // 1. Data Store State Model
-  userDataStore: [
-    { id: 1, name: "John Doe", email: "john.doe@example.com", status: "Active" },
-    { id: 2, name: "Jane Smith", email: "jane.smith@example.com", status: "Active" },
-    { id: 3, name: "Bob Johnson", email: "bob.johnson@example.com", status: "Inactive" }
-  ],
+/* ============================================================
+   NEXUS // HomeLab Portal — app logic
+   backdrop · rolling hover · filter + search · live topology
+   ============================================================ */
+(function () {
+  'use strict';
 
-  // 2. Centralized DOM Cache
-  dom: {
-    sidebar: null,
-    header: null,
-    mainContent: null,
-    navItems: null
-  },
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  init: function() {
-    if (typeof SidebarComponent !== 'undefined') SidebarComponent.render('sidebar-container');
-    if (typeof HeaderComponent !== 'undefined') HeaderComponent.render('header-container');
+  /* ---------- header service count ---------- */
+  var countEl = document.getElementById('service-count');
+  var gridCards = Array.prototype.slice.call(document.querySelectorAll('#card-grid .card'));
+  if (countEl) countEl.textContent = gridCards.length + ' services';
+  var heroCount = document.getElementById('hero-service-count');
+  if (heroCount) heroCount.textContent = gridCards.length;
 
-    this.dom.sidebar = document.getElementById('sidebar-container');
-    this.dom.header = document.getElementById('header-container');
-    this.dom.mainContent = document.getElementById('main-content');
+  /* ---------- live header status ---------- */
+  var statusState = Object.create(null);
+  var headerStatusEl = document.querySelector('.header-status');
+  function updateServiceCount() {
+    var keys = Object.keys(statusState);
+    var done = 0, up = 0, pending = false;
+    keys.forEach(function (c) {
+      if (statusState[c] === 'checking') { pending = true; return; }
+      done++;
+      if (statusState[c] === 'up') up++;
+    });
+    if (pending || !countEl || done === 0) return;
+    countEl.textContent = done + ' services · ' + up + ' up';
+    if (headerStatusEl && up === done && up > 0) headerStatusEl.classList.add('is-all-up');
+  }
+
+  /* ---------- filter pill counts: always derived from the cards, never hardcoded ---------- */
+  var hostCounts = {};
+  gridCards.forEach(function (card) {
+    var h = card.getAttribute('data-host') || 'all';
+    hostCounts[h] = (hostCounts[h] || 0) + 1;
+  });
+  Array.prototype.slice.call(document.querySelectorAll('#filter-pills .pill')).forEach(function (pill) {
+    var host = pill.getAttribute('data-filter') || 'all';
+    var n = host === 'all' ? gridCards.length : (hostCounts[host] || 0);
+    var badge = pill.querySelector('.pill-count');
+    if (badge) badge.textContent = n;
+  });
+
+  /* ---------- rolling hover (3D tilt toward cursor) ---------- */
+  /* ---------- smooth 3D tilt (v4): rAF queue, smooth return, reusable ---------- */
+  function attachTilt(rootEl, selector) {
+    if (!rootEl) return;
+    var cards = rootEl.querySelectorAll(selector);
+    Array.prototype.forEach.call(cards, function (card) {
+      var pending = null, rafId = 0;
+      function applyTilt() {
+        if (!pending) { rafId = 0; return; }
+        var r = card.getBoundingClientRect();
+        var px = (pending.x - r.left) / r.width;
+        var py = (pending.y - r.top) / r.height;
+        var rotY = (px - 0.5) * 16;
+        var rotX = (0.5 - py) * 14;
+        card.style.transform = 'perspective(900px) rotateX(' + rotX.toFixed(2) + 'deg) rotateY(' + rotY.toFixed(2) + 'deg) translateZ(6px) scale(1.03)';
+        card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+        card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+        pending = null; rafId = 0;
+      }
+      function onLeave() {
+        if (card.classList.contains('is-returning')) return;
+        card.classList.add('is-returning');
+        card.style.transform = '';
+        card.style.setProperty('--mx', '50%');
+        card.style.setProperty('--my', '50%');
+      }
+      function onLeaveEnd(e) { if (e.propertyName === 'transform') card.classList.remove('is-returning'); }
+      card.addEventListener('mousemove', function (e) {
+        pending = { x: e.clientX, y: e.clientY };
+        if (!rafId) rafId = requestAnimationFrame(applyTilt);
+      });
+      card.addEventListener('mouseover', function () { card.classList.remove('is-returning'); });
+      card.addEventListener('mouseleave', onLeave);
+      card.addEventListener('transitionend', onLeaveEnd);
+    });
+  }
+  var tiltEnabled = !reduceMotion && window.matchMedia('(pointer: fine)').matches;
+  if (tiltEnabled) attachTilt(document.getElementById('card-grid'), '.card');
+
+  /* ---------- GitHub projects: live API pull, offline fallback ---------- */
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  var GH_USER = 'mwbreur';
+  var GH_FALLBACK = [
+    { name: 'Limbo', lang: 'C++', desc: 'From-scratch C++20/CUDA inference engine for consumer hardware.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/Limbo' },
+    { name: 'Ariadne', lang: 'C++', desc: 'The pure C++ agent harness — context compression and offloading.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/Ariadne' },
+    { name: 'cnc-generals-html5', lang: 'JavaScript', desc: 'Command & Conquer: Generals — 3D RTS built with Three.js.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/cnc-generals-html5' },
+    { name: 'network-scanner-ui', lang: 'TypeScript', desc: 'Desktop network scanner built with Tauri + React.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/network-scanner-ui' },
+    { name: 'omnyssh-custom', lang: 'Rust', desc: 'Fast, open-source SSH client and server manager.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/omnyssh-custom' },
+    { name: 'homelab-topology-3d', lang: 'JavaScript', desc: 'Interactive cyber/glassmorphic 3D homelab network topology.', pushed: '2026-11', html_url: 'https://github.com/mwbreur/homelab-topology-3d' }
+  ];
+  function renderRepos(repos) {
+    var grid = document.getElementById('repo-grid');
+    if (!grid) return;
+    repos = filterReposByAdmin(repos);
+    grid.innerHTML = repos.map(function (r) {
+      var stars = r.stargazers_count ? r.stargazers_count + ' star' + (r.stargazers_count > 1 ? 's' : '') : '';
+      var meta = [r.pushed && ('updated ' + r.pushed), stars].filter(Boolean);
+      return '<a class="card repo-card" href="' + esc(r.html_url) + '" target="_blank" rel="noopener" aria-label="' + esc(r.name) + '">' +
+        '<div class="repo-head"><h3 class="card-name">' + esc(r.name) + '</h3><span class="repo-lang">' + esc(r.lang || '—') + '</span></div>' +
+        '<p class="card-desc">' + esc(r.desc || 'No description.') + '</p>' +
+        '<div class="repo-meta">' + meta.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('') + '</div></a>';
+    }).join('');
+    if (tiltEnabled) attachTilt(grid, '.card');
+  }
+  function loadGitHubProjects() {
+    renderRepos(GH_FALLBACK);
+    fetch('https://api.github.com/users/mwbreur/repos?sort=pushed&per_page=30', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (repos) {
+        if (!repos || !Array.isArray(repos) || repos.length === 0) return;
+        var recent = repos.filter(function (r) { return r.pushed_at && r.name && r.name !== GH_USER && r.name !== GH_USER + '.github.io'; });
+       renderRepos(recent.slice(0, 10).map(function (r) {
+         return { name: r.name, lang: (r.language || ''), desc: r.description, pushed: (r.pushed_at || '').slice(0, 7), stargazers_count: r.stargazers_count, html_url: r.html_url };
+       }));
+      })
+      .catch(function () { /* keep the GitHub fallback render */ });
+  }
+  loadGitHubProjects();
+
+ /* ---------- backdrop: three-depth neon droplets over a faint grid ---------- */
+  var canvas = document.getElementById('bg-canvas');
+  if (canvas) {
+    var ctx = canvas.getContext('2d');
+    var W = 0, H = 0, dpr = 1;
+    var drops = [];
+    var ripples = [];
+    var PX = 0, PY = 0, TX = 0, TY = 0;   // parallax: eased pointer offset for
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = Math.max(1, Math.floor(W * dpr));
+      canvas.height = Math.max(1, Math.floor(H * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function makeDrop(seedAnywhere, depth) {
+      return {
+        x: Math.random() * W,
+        y: seedAnywhere ? Math.random() * H : -80 - Math.random() * 140,
+        speed: (0.4 + Math.random() * 1.1) * (depth ? 1.15 : 0.75),
+        len: (depth ? 140 + Math.random() * 120 : 60 + Math.random() * 80),
+        w: depth ? (1.4 + Math.random() * 1.6) : (0.7 + Math.random() * 1.0),
+        alpha: depth ? (0.22 + Math.random() * 0.2) : (0.12 + Math.random() * 0.2),
+        drift: (Math.random() - 0.5) * 0.45 * (depth ? 1.4 : 0.7),
+        wobble: Math.random() * Math.PI * 2,
+        depth: depth || 0,
+        hue: Math.random() < 0.72 ? '34, 211, 238' : '167, 139, 250'
+      };
+    }
+
+    function initDrops() {
+      drops = [];
+      var farCount = Math.floor(DROP_COUNT * 0.55);
+      for (var i = 0; i < farCount; i++) drops.push(makeDrop(true, 0));
+      for (var i = 0; i < DROP_COUNT - farCount; i++) drops.push(makeDrop(true, 1));
+    }
+
+    function drawFrame() {
+      ctx.clearRect(0, 0, W, H);
+      var floor = H - 14 + Math.sin(performance.now() * 0.0011) * 4;
+      var gradFloor = ctx.createLinearGradient(0, floor - 40, 0, H);
+      gradFloor.addColorStop(0, 'rgba(167, 139, 250, 0)');
+      gradFloor.addColorStop(1, 'rgba(167, 139, 250, 0.055)');
+      ctx.fillStyle = gradFloor;
+      ctx.fillRect(0, floor - 40, W, H);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, floor);
+      ctx.quadraticCurveTo(W / 2, floor + 6, W, floor);
+      ctx.stroke();
+      for (var i = 0; i < ripples.length; i++) {
+        var rp = ripples[i];
+        rp.r += .9;
+        rp.alpha *= .962;
+        ctx.strokeStyle = 'rgba(167, 139, 250, ' + rp.alpha.toFixed(3) + ')';
+        ctx.lineWidth = 1 + rp.r / 90;
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rp.r, rp.r * .36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        if (rp.alpha < .02 || rp.r > 150) ripples.splice(i--, 1);
+        if (rp.r <= 8) {
+          ctx.fillStyle = 'rgba(167, 139, 250, ' + (rp.alpha * 2.2).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rp.r + 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      drops.sort(function (a, b) { return (a.depth ? 1 : 0) - (b.depth ? 1 : 0); });
+      for (var i = 0; i < drops.length; i++) {
+        var d = drops[i];
+        var pxShift = d.depth ? PX * 1.6 : PX * .55;
+        pxShift = Math.min(24, Math.abs(pxShift));
+        var dx = d.x + pxShift;
+        var grad = ctx.createLinearGradient(0, d.y - d.len, 0, d.y);
+        grad.addColorStop(0, 'rgba(' + d.hue + ', 0)');
+        grad.addColorStop(0.7, 'rgba(' + d.hue + ', ' + (d.alpha * 0.42).toFixed(3) + ')');
+        grad.addColorStop(1, 'rgba(' + d.hue + ', ' + d.alpha.toFixed(3) + ')');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = d.w;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(dx, d.y - d.len);
+        ctx.lineTo(dx + pxShift * .04, d.y);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(' + d.hue + ', ' + Math.min(1, d.alpha + 0.25).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(dx, d.y, d.w * (d.depth ? 1.3 : 1.15), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function step() {
+      var needW = Math.floor(window.innerWidth * dpr);
+      var needH = Math.floor(window.innerHeight * dpr);
+      if (canvas.width !== needW || canvas.height !== needH) { resize(); initDrops(); }
+      PX += ((TX - PX) * .06);
+      PY += ((TY - PY) * .06);
+      var floorBase = H - 14;
+      for (var i = 0; i < drops.length; i++) {
+        var d = drops[i];
+        d.y += d.speed;
+        d.wobble += 0.012;
+        d.x += Math.sin(d.wobble) * 0.18 + d.drift * 0.2;
+        if (d.y - d.len > H || d.x < -40 || d.x > W + 40) {
+          var splashX = d.y - d.len / 2 > -40 && d.y - d.len / 2 < H && d.depth && Math.random() < 0.5 ? (d.x + PX * 1.6) : -1;
+          drops[i] = makeDrop(false, d.depth);
+        } else if (d.depth && d.y > floorBase && Math.random() < 0.4 && !ripples.some(function (r) { return Math.abs(r.x - d.x) < 60; })) {
+          ripples.push({ x: d.x, y: floorBase - 2 + Math.random() * 6, r: 0, alpha: .5 });
+        }
+      }
+      drawFrame();
+      requestAnimationFrame(step);
+    }
+
+    window.addEventListener('pointermove', function (e) {
+      TX = (e.clientX / Math.max(W, 1) - .5) * 18;
+      TY = (e.clientY / Math.max(H, 1) - .5) * 10;
+      var sceneEl = window.__heroScene || (window.__heroScene = document.querySelector('.hero-scene'));
+      if (sceneEl) sceneEl.style.transform = 'rotateX(' + (-TY / 2.6).toFixed(2) + 'deg) rotateY(' + (TX / 1.8).toFixed(2) + 'deg)';
+    }, { passive: true });
+    var DROP_COUNT = 62;
+
+    resize(); initDrops();
+    window.addEventListener('resize', function () { resize(); initDrops(); });
+    window.addEventListener('orientationchange', function () { resize(); initDrops(); });
+    setTimeout(function () { resize(); initDrops(); }, 400);
+    requestAnimationFrame(step);
+  }
+
+  /* ---------- filter pills + search ---------- */
+  var pills = Array.prototype.slice.call(document.querySelectorAll('#filter-pills .pill'));
+  var searchInput = document.getElementById('search-input');
+  var currentFilter = 'all';
+  var currentQuery = '';
+
+  function applyFilters() {
+    gridCards.forEach(function (card) {
+      var host = card.getAttribute('data-host') || 'all';
+      var name = (card.querySelector('.card-name') || {}).textContent || '';
+      var desc = (card.querySelector('.card-desc') || {}).textContent || '';
+      var ip = (card.querySelector('.ip-chip') || {}).textContent || '';
+      var hostOk = currentFilter === 'all' || host === currentFilter;
+      var q = currentQuery.toLowerCase();
+      var queryOk = !q || name.toLowerCase().indexOf(q) !== -1 || desc.toLowerCase().indexOf(q) !== -1 || ip.toLowerCase().indexOf(q) !== -1;
+      card.classList.toggle('is-hidden', !(hostOk && queryOk));
+    });
+  }
+
+  pills.forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      currentFilter = pill.getAttribute('data-filter') || 'all';
+      pills.forEach(function (p) { p.classList.toggle('is-active', p === pill); });
+      applyFilters();
+    });
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener('input', function () {
+      currentQuery = searchInput.value.trim();
+      applyFilters();
+    });
+    // Esc clears the search box
+    searchInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { searchInput.value = ''; currentQuery = ''; applyFilters(); }
+    });
+  }
+
+  /* ---------- per-card status dots ---------- */
+  gridCards.forEach(function (card) {
+    var meta = card.querySelector('.card-meta');
+    if (!meta) return;
+    var dot = document.createElement('span');
+    dot.className = 'card-status is-unknown';
+    dot.setAttribute('title', 'Status not probed — no reachability data in this client');
+    dot.setAttribute('aria-label', 'Status unknown');
+    statusState[card] = 'unknown';
+    updateServiceCount();
+    meta.insertBefore(dot, meta.firstChild);
+  });
+
+  /* ---------- one-click copy buttons (curl commands) ---------- */
+  Array.prototype.slice.call(document.querySelectorAll('.copy-btn')).forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.getAttribute('data-copy') || '';
+      var label = btn.querySelector('.copy-btn-label');
+      function done() {
+        btn.classList.add('is-copied');
+        if (label) label.textContent = '✓ copied';
+        setTimeout(function () {
+          btn.classList.remove('is-copied');
+          if (label) label.textContent = 'Copy curl';
+        }, 1800);
+      }
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else { fallback(); }
+    });
+  });
+
+  /* ---------- live header clock ---------- */
+  (function () {
+    var clock = document.getElementById('hdr-clock');
+    if (!clock) return;
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    function tick() {
+      var now = new Date();
+      clock.innerHTML = pad(now.getHours()) + '<span class="clock-colon">:</span>' +
+                        pad(now.getMinutes()) + '<span class="clock-colon">:</span>' +
+                        pad(now.getSeconds());
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+
+  /* ---------- live network topology ---------- */
+  var svg = document.getElementById('topology-svg');
+  if (svg) {
+    var NS = 'http://www.w3.org/2000/svg';
+    var nodesLayer = document.getElementById('nodes-layer');
+    var particlesLayer = document.getElementById('particles-layer');
+
+    function el(tag, attrs, parent) {
+      var node = document.createElementNS(NS, tag);
+      for (var k in attrs) node.setAttribute(k, attrs[k]);
+      if (parent) parent.appendChild(node);
+      return node;
+    }
+
+    function text(x, y, str, cls, anchor, size) {
+      var t = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', 'class': cls }, nodesLayer);
+      if (size) t.setAttribute('font-size', size);
+      t.textContent = str;
+      return t;
+    }
+
+    function iconImg(cx, cy, size, src) {
+      return el('image', { x: cx - size / 2, y: cy - size / 2, width: size, height: size, href: src, 'preserveAspectRatio': 'xMidYMid meet' }, nodesLayer);
+    }
+
+    function drawNode(cx, topY, w, h, icon, name, sub, accent) {
+      var g = el('g', { 'class': 'topo-node' }, nodesLayer);
+      el('rect', { x: cx - w / 2, y: topY, width: w, height: h, rx: 14, 'class': 'topo-node-rect' + (accent ? ' topo-wan-rect' : '') }, g);
+      iconImg(cx - w / 2 + 24, topY + h / 2, 22, icon);
+      text(cx + 12, topY + h / 2 - 4, name, 'topo-name', 'middle', 13);
+      text(cx + 12, topY + h / 2 + 13, sub, 'topo-ip', 'middle', 10);
+    }
+
+    /* WAN cloud */
+    (function () {
+      var g = el('g', { 'class': 'topo-node topo-wan' }, nodesLayer);
+      el('rect', { x: 480, y: 22, width: 240, height: 44, rx: 22, 'class': 'topo-node-rect topo-wan-rect' }, g);
+      iconImg(512, 44, 20, 'icons/globe.svg');
+      var t = el('text', { x: 616, y: 49, 'text-anchor': 'middle', 'class': 'topo-name', 'font-size': 13 }, g);
+      t.textContent = 'WAN / INTERNET';
+    })();
+
     
-    if (this.dom.sidebar) {
-      this.dom.navItems = this.dom.sidebar.querySelectorAll('.nav-item');
-    }
-
-    this.bindGlobalListeners();
-    this.navigateTo('dashboard');
-  },
-
-  bindGlobalListeners: function() {
-    if (this.dom.sidebar) {
-      this.dom.sidebar.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-section]');
-        if (button) this.navigateTo(button.getAttribute('data-section'));
-      });
-    }
-
-    if (this.dom.mainContent) {
-      this.dom.mainContent.addEventListener('click', (event) => {
-        const target = event.target;
-
-        if (target.id === 'saveSettingsBtn') {
-          this.handleSaveSettings();
-          return;
-        }
-
-        const editBtn = target.closest('[data-edit-id]');
-        if (editBtn) {
-          const userId = editBtn.getAttribute('data-edit-id');
-          if (typeof Toast !== 'undefined') Toast.show(`Modifying context parameters for ID: ${userId}`, "info");
-          return;
-
-        // --- DELETE USER WORKFLOW DELEGATION ---
-        const deleteBtn = target.closest('[data-delete-id]');
-        if (deleteBtn) {
-          const userId = parseInt(deleteBtn.getAttribute('data-delete-id'), 10);
-          const userName = deleteBtn.getAttribute('data-user-name');
-
-          if (confirm(`Are you absolutely sure you want to permanently remove ${userName} (#${userId})?`)) {
-            this.userDataStore = this.userDataStore.filter(user => user.id !== userId);
-            this.dom.mainContent.innerHTML = PORTAL_VIEWS.renderUsersTable(this.userDataStore);
-            if (typeof Toast !== 'undefined') {
-              Toast.show(`Successfully deleted account profile for ${userName}`, "error");
-            }
-          }
-          return;
-        }
-        }
-
-        if (target.id === 'openCreateUserBtn') {
-          this.toggleSlidingPanel(true);
-          return;
-        }
-        if (target.id === 'closeCreateUserBtn' || target.id === 'cancelCreateUserBtn' || target.id === 'panelBackdrop') {
-          this.toggleSlidingPanel(false);
-          return;
-        }
-        if (target.id === 'submitCreateUserBtn') {
-          this.handleCreateUserSubmit();
-          return;
+  /* ---------- scroll-reveal animations ---------- */
+  if (!reduceMotion && 'IntersectionObserver' in window) {
+    var revealElements = document.querySelectorAll('.reveal');
+    
+    var observer = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
         }
       });
+    }, {
+      threshold: 0.1,
+      rootMargin: '0px 0px -50px 0px'
+    });
+    
+    revealElements.forEach(function(el) {
+      observer.observe(el);
+    });
+  } else {
+    // Fallback: show everything immediately
+    var revealElements = document.querySelectorAll('.reveal');
+    revealElements.forEach(function(el) {
+      el.classList.add('is-visible');
+    });
+  }
+
+      /* pfSense */
+    drawNode(600, 118, 250, 58, 'icons/pfsense.svg', 'pfSense Firewall', '192.168.1.1 · Router / Gateway', true);
+
+    /* Switch */
+    drawNode(600, 246, 300, 66, 'icons/juniper.svg', 'Juniper EX4200', 'switch.mwbreur.eu · 192.168.1.6 · LAN core', false);
+
+    /* Hosts */
+    var hosts = [
+      { x: 165, name: 'Ubuntu Server 26.04', ip: '192.168.1.2 · Docker host', icon: 'icons/docker.svg', services: ['AdGuard Home', 'Haven', 'Portainer', 'UniFi OS Console', 'Alpine WebServer', 'Whatsupdocker'] },
+      { x: 455, name: 'TrueNAS',   ip: '192.168.1.5 · NAS + apps', icon: 'icons/truenas.svg', services: ['Home Assistant', 'Mattermost', 'Nginx Proxy Manager', 'OpenCloud', 'Uptime Kuma', 'Vaultwarden'] },
+      { x: 745, name: 'Ubuntu Server 26.04', ip: '192.168.1.8 · Unsloth Studio', icon: 'icons/unsloth.svg', services: ['Unsloth Studio'] },
+      { x: 1035, name: 'Synology',   ip: '192.168.1.9', icon: 'icons/synology.svg', services: ['Synology NAS'] }
+    ];
+
+    var HOST_TOP = 400;
+    hosts.forEach(function (host) {
+      var chipH = 19, gap = 5, headH = 44, subH = 26;
+      var lines = host.services.length;
+      var h = headH + lines * (chipH + gap) + subH + 14;
+      var g = el('g', { 'class': 'topo-node' }, nodesLayer);
+      el('rect', { x: host.x - 125, y: HOST_TOP, width: 250, height: h, rx: 14, 'class': 'topo-node-rect' }, g);
+      iconImg(host.x - 101, HOST_TOP + 27, 22, host.icon);
+      text(host.x + 10, HOST_TOP + 26, host.name, 'topo-name', 'middle', 13);
+      text(host.x, HOST_TOP + 42, host.ip, 'topo-ip', 'middle', 10);
+      var y = HOST_TOP + headH + 8;
+      host.services.forEach(function (svc) {
+        el('circle', { cx: host.x - 105, cy: y + chipH / 2 - 1, r: 2.4, 'class': 'topo-dot' }, g);
+        var t = text(host.x - 96, y + chipH - 5, svc, 'topo-svc', 'start', 10.5);
+        t.setAttribute('x', host.x - 96);
+        y += chipH + gap;
+      });
+    });
+
+    /* edge labels at each path midpoint */
+    var edgeLabels = [
+      { id: 'edge-wan',   text: 'WAN · HTTPS', off: 0 },
+      { id: 'edge-pf-sw', text: 'DHCP · NAT', off: 0 },
+      { id: 'edge-h0',    text: 'DNS · Docker', off: -8 },
+      { id: 'edge-h1',    text: 'HTTPS · Apps', off: -8 },
+      { id: 'edge-h2',    text: 'LAN · Unsloth', off: -8 },
+      { id: 'edge-h3',    text: 'LAN', off: -8 }
+    ];
+    edgeLabels.forEach(function (lbl) {
+      var path = document.getElementById(lbl.id);
+      if (!path) return;
+      var len = path.getTotalLength();
+      var pt = path.getPointAtLength(len / 2);
+      var t = el('text', { x: pt.x, y: pt.y + lbl.off, 'text-anchor': 'middle', 'class': 'topo-edge-label' }, nodesLayer);
+      t.textContent = lbl.text;
+    });
+
+    /* traffic particles along the edges (bidirectional) */
+    var edgeDefs = [
+      { id: 'edge-wan',  count: 4, speed: [0.10, 0.22], dirs: [1, -1] },
+      { id: 'edge-pf-sw', count: 5, speed: [0.12, 0.26], dirs: [1, -1] },
+      { id: 'edge-h0',   count: 4, speed: [0.10, 0.24], dirs: [1, -1] },
+      { id: 'edge-h1',   count: 5, speed: [0.10, 0.26], dirs: [1, -1] },
+      { id: 'edge-h2',   count: 3, speed: [0.10, 0.24], dirs: [1, -1] },
+      { id: 'edge-h3',   count: 3, speed: [0.10, 0.24], dirs: [1, -1] }
+    ];
+
+    var particles = [];
+    edgeDefs.forEach(function (def) {
+      var path = document.getElementById(def.id);
+      if (!path) return;
+      var len = path.getTotalLength();
+      for (var i = 0; i < def.count; i++) {
+        var dir = def.dirs[i % def.dirs.length];
+        var outer = el('circle', { r: 5.5, 'class': 'topo-particle-outer ' + (dir > 0 ? 'topo-particle-out' : 'topo-particle-back') }, particlesLayer);
+        var inner = el('circle', { r: 2.4, 'class': 'topo-particle-inner ' + (dir > 0 ? 'topo-particle-out' : 'topo-particle-back') }, particlesLayer);
+        particles.push({ path: path, len: len, outer: outer, inner: inner, t: Math.random(), speed: def.speed[0] + Math.random() * (def.speed[1] - def.speed[0]), dir: dir });
+      }
+    });
+
+    function placeParticles() {
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        var pt = p.path.getPointAtLength(p.t * p.len);
+        p.outer.setAttribute('cx', pt.x); p.outer.setAttribute('cy', pt.y);
+        p.inner.setAttribute('cx', pt.x); p.inner.setAttribute('cy', pt.y);
+      }
     }
-  },
 
-  toggleSlidingPanel: function(shouldOpen) {
-    const panel = document.getElementById('createUserPanel');
-    const backdrop = document.getElementById('panelBackdrop');
-    if (!panel || !backdrop) return;
-
-    if (shouldOpen) {
-      panel.classList.remove('translate-x-full');
-      backdrop.classList.remove('opacity-0', 'pointer-events-none');
-    } else {
-      panel.classList.add('translate-x-full');
-      backdrop.classList.add('opacity-0', 'pointer-events-none');
+    var last = performance.now();
+    function tick(now) {
+      var dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        p.t += p.speed * dt * p.dir;
+        if (p.t > 1) p.t -= 1;
+        if (p.t < 0) p.t += 1;
+      }
+      placeParticles();
+      requestAnimationFrame(tick);
     }
-  },
+    requestAnimationFrame(tick);
+  }
+})();
 
-  handleCreateUserSubmit: function() {
-    const nameInput = document.getElementById('newUserName');
-    const emailInput = document.getElementById('newUserEmail');
-    const statusInput = document.getElementById('newUserStatus');
+/* ============================================================
+   NEXUS console layer — boot · scramble · hud · palette · spy
+   ============================================================ */
+(function labConsole() {
+  'use strict';
 
-    const name = nameInput?.value.trim() || '';
-    const email = emailInput?.value.trim() || '';
-    const status = statusInput?.value || 'Active';
+  function $(sel, root) { return root ? root.querySelector(sel) : document.querySelector(sel); }
 
-    if (!name || !email) {
-      if (typeof Toast !== 'undefined') Toast.show("Please populate all text criteria fields!", "error");
+  /* ---------- console boot ---------- */
+  var bootEl = document.getElementById('boot');
+  var logEl = document.getElementById('boot-log');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var bootTimers = [];
+  var bootDone = false;
+
+  var BOOT_LINES = [
+    ['[0.01] nexus-core · mesh uplink handshake .......... ', 'ok'],
+    ['[0.11] mounting /srv/rootfs ....................... ', 'ok'],
+    ['[0.24] routing 192.168.1.0/24 → pfSense ........... ', 'ok'],
+    ['[0.38] dns · adguard split-horizon ................ ', 'ok'],
+    ['[0.51] tls certs · 4 rotations verified ........... ', 'ok'],
+    ['[0.68] resolving 14 service endpoints ............. ', 'ok'],
+    ['[0.92] github feed · cold sync scheduled ....... ', 'warn'],
+    ['[1.07] uplink to the lab: established ............. ', 'ok'],
+    ['                                    prompt ready — welcome back, operator.']
+  ];
+
+  function bootLine(mark, text, style) {
+    if (!logEl) return;
+    var line = document.createElement('div');
+    line.textContent = mark;
+    if (text) {
+      var body = document.createElement('span');
+      body.textContent = text;
+      if (style) body.className = style;
+      line.appendChild(body);
+    }
+    logEl.appendChild(line);
+  }
+
+  function hideBoot() {
+    if (!bootEl || bootDone) return;
+    bootDone = true;
+    for (var i = 0; i < bootTimers.length; i++) clearTimeout(bootTimers[i]);
+    bootEl.classList.add('is-done');
+    setTimeout(function () {
+      if (bootEl && bootEl.parentNode) bootEl.parentNode.removeChild(bootEl);
+    }, 650);
+  }
+
+  if (bootEl && !reduce) {
+    var blank = document.createElement('div');
+    blank.innerHTML = '&nbsp;';
+    logEl.appendChild(blank);
+    BOOT_LINES.forEach(function (row, i) {
+      bootTimers.push(setTimeout(function () {
+        bootLine('' + row[0], row[1], row[1] || '');
+      }, 130 + i * 105 + Math.random() * 40));
+    });
+    bootTimers.push(setTimeout(hideBoot, 130 + BOOT_LINES.length * 105 + 390));
+    bootEl.addEventListener('click', hideBoot);
+    document.addEventListener('keydown', function (ev) {
+      if (!bootDone && (ev.key === 'Escape' || ev.key === ' ' || ev.key === 'Enter')) hideBoot();
+    });
+  } else if (bootEl) {
+    hideBoot();
+  }
+
+  /* ---------- scramble-decode ---------- */
+  var GLYPHS = '!|/><#&@?$%*+=_:;~░▒▓│┼┤<Class x=[yu]>';
+  function decode(el) {
+    if (!el || el.dataset.scrambled === '1' || reduce) return;
+    var target = el.textContent;
+    el.dataset.scrambled = '1';
+    el.setAttribute('data-scrambling', '');
+    var chars = target || '';
+    var n = chars.length;
+    var frame = 0;
+    function step() {
+      frame++;
+      var out = '';
+      var progress = Math.floor(n - frame / 4);
+      for (var i = 0; i < n; i++) {
+        out += i < progress ? chars.charAt(i) : GLYPHS.charAt((Math.random() * GLYPHS.length) | 0);
+      }
+      el.textContent = out;
+      if (frame < n * 4 + 6) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = target;
+        el.removeAttribute('data-scrambling');
+      }
+    }
+    step();
+  }
+  function decodeWhenVisible(el) {
+    if (!el || reduce || typeof IntersectionObserver === 'undefined') return;
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { io.unobserve(e.target); decode(e.target); }
+      });
+    }, { rootMargin: '0px 0px -10% 0px' });
+    io.observe(el);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.section-eyebrow'), decodeWhenVisible);
+
+  var gradText = $('#hero-title .grad-text') || $('.hero-title .grad-text');
+  function startTitle() {
+    var settle = (bootEl && !bootDone) ? 520 : 0;
+    setTimeout(function () { decode(gradText); }, settle);
+  }
+  startTitle();
+
+  /* ---------- HUD: uptime + link ---------- */
+  var hudUpEl = document.getElementById('hud-up');
+  var hudLatEl = document.getElementById('hud-lat');
+  var hudPipEl = document.getElementById('hud-ping-pip');
+  var start = Date.now();
+
+  function pad2(v) { return v < 10 ? '0' + v : v; }
+
+  function tickHud() {
+    if (!hudUpEl) return;
+    var s = ((Date.now() - start) / 1000) | 0;
+    var h = (s / 3600) | 0;
+    var m = ((s - h * 3600) / 60) | 0;
+    hudUpEl.textContent = pad2(h) + ':' + pad2(m);
+  }
+
+  function ping() {
+    if (!hudLatEl) return;
+    var t0 = performance.now();
+    fetch('./?ping=' + Date.now(), { method: 'GET', cache: 'no-store' })
+      .then(function (r) {
+        var ms = Math.max(1, Math.round(performance.now() - t0));
+        hudLatEl.textContent = ms + ' ms';
+        if (hudPipEl) hudPipEl.classList.add('hud-pip-ok');
+      })
+      .catch(function () {
+        hudLatEl.textContent = 'offline';
+        if (hudPipEl) hudPipEl.classList.remove('hud-pip-ok');
+      });
+  }
+
+  var hudInt = setInterval(function () { tickHud(); ping(); }, 5000);
+  ping();
+  tickHud();
+
+  /* ---------- command palette ---------- */
+  var pal = document.getElementById('pal');
+  var palScrim = document.getElementById('pal-scrim');
+  var palInput = document.getElementById('pal-input');
+  var palList = document.getElementById('pal-list');
+  var palOpenBtn = document.getElementById('pal-open');
+  var CMDS = [
+    { t: 'top',      sub: 'back to the console top', go: '#top' },
+    { t: 'services', sub: 'filter by host · search', go: '#services' },
+    { t: 'network',  sub: 'live topology', go: '#topology' },
+    { t: 'github',   sub: "what he's building", go: '#projects' },
+    { t: 'tools',    sub: 'installs & downloads', go: '#downloads' }
+  ];
+  var palIndex = 0;
+  var palFiltered = CMDS.slice();
+  var palOpenState = false;
+
+  function renderPal() {
+    if (!palList) return;
+    palList.innerHTML = '';
+    palFiltered.forEach(function (c, i) {
+      var li = document.createElement('li');
+      li.className = 'pal-item' + (i === palIndex ? ' is-active' : '');
+      li.setAttribute('role', 'listbox-option');
+      li.setAttribute('aria-selected', i === palIndex ? 'true' : 'false');
+      var label = document.createElement('span');
+      label.textContent = '› ' + c.t;
+      var sub = document.createElement('span');
+      sub.textContent = c.sub;
+      sub.style.opacity = '.55';
+      sub.style.fontSize = '11px';
+      sub.style.marginLeft = 'auto';
+      var go = document.createElement('span');
+      go.className = 'go';
+      go.textContent = '↗';
+      li.appendChild(label);
+      li.appendChild(sub);
+      li.appendChild(go);
+      li.addEventListener('click', function () { runPal(i); });
+      palList.appendChild(li);
+    });
+  }
+
+  function runPal(i) {
+    var c = palFiltered[i];
+    if (!c) return;
+    closePal();
+    var sec = document.getElementById(c.go.slice(1));
+    if (sec) sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  function openPal() {
+    if (!pal || palOpenState) return;
+    palOpenState = true;
+    pal.hidden = false;
+    pal.classList.add('is-open');
+    if (palScrim) { palScrim.hidden = false; palScrim.classList.add('is-open'); }
+    renderPal();
+    if (palInput) palInput.focus();
+  }
+
+  function closePal() {
+    if (!pal || !palOpenState) return;
+    palOpenState = false;
+    pal.classList.remove('is-open');
+    if (palScrim) palScrim.classList.remove('is-open');
+    setTimeout(function () {
+      if (pal) pal.hidden = true;
+      if (palScrim) palScrim.hidden = true;
+    }, 240);
+  }
+
+  if (palInput) palInput.addEventListener('input', function () {
+    var q = palInput.value.toLowerCase().trim();
+    palFiltered = CMDS.filter(function (c) { return !q || c.t.toLowerCase().indexOf(q) >= 0; });
+    palIndex = 0;
+    renderPal();
+  });
+
+  if (palScrim) palScrim.addEventListener('click', closePal);
+  if (palOpenBtn) palOpenBtn.addEventListener('click', function () {
+    if (palOpenState) closePal(); else openPal();
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    var mod = ev.metaKey || ev.ctrlKey;
+    if (mod && (ev.key === 'k' || ev.key === 'K')) {
+      ev.preventDefault();
+      if (palOpenState) closePal(); else openPal();
       return;
     }
+    if (!palOpenState) return;
+    if (ev.key === 'Escape') { closePal(); return; }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); palIndex = Math.min(palIndex + 1, palFiltered.length - 1); renderPal(); return; }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); palIndex = Math.max(palIndex - 1, 0); renderPal(); return; }
+    if (ev.key === 'Enter') { ev.preventDefault(); runPal(palIndex); return; }
+  });
 
-    const nextId = this.userDataStore.length > 0 ? Math.max(...this.userDataStore.map(u => u.id)) + 1 : 1;
-    this.userDataStore.push({ id: nextId, name: name, email: email, status: status });
+  /* ---------- scroll spy ---------- */
+  var SECTIONS = [
+    ['services', '.section-eyebrow'],
+    ['topology', '.section-eyebrow'],
+    ['projects', '.section-eyebrow'],
+    ['downloads', '.section-eyebrow']
+  ];
+  var spyTicking = false;
 
-    this.toggleSlidingPanel(false);
-    this.dom.mainContent.innerHTML = PORTAL_VIEWS.renderUsersTable(this.userDataStore);
-
-    if (typeof Toast !== 'undefined') {
-      Toast.show(`Successfully appended configuration account record for ${name}!`, "success");
-    }
-  },
-
-  navigateTo: function(sectionId) {
-    if (!this.dom.mainContent || typeof PORTAL_VIEWS === 'undefined') return;
-
-    if (sectionId === 'users') {
-      this.dom.mainContent.innerHTML = PORTAL_VIEWS.renderUsersTable(this.userDataStore);
-    } else if (PORTAL_VIEWS[sectionId]) {
-      this.dom.mainContent.innerHTML = PORTAL_VIEWS[sectionId];
-    }
-
-    this.updateActiveNav(sectionId);
-    this.hydrateViewFields(sectionId);
-  },
-
-  updateActiveNav: function(sectionId) {
-    if (!this.dom.navItems) return;
-    this.dom.navItems.forEach(item => {
-      const isTarget = item.getAttribute('data-section') === sectionId;
-      item.classList.toggle('bg-blue-600', isTarget);
-      item.classList.toggle('text-white', isTarget);
-      item.classList.toggle('text-slate-300', !isTarget);
-      item.classList.toggle('hover:bg-slate-800', !isTarget);
+  function spy() {
+    var chosen = null;
+    var limit = window.innerHeight * 0.3;
+    SECTIONS.forEach(function (row) {
+      var sec = document.getElementById(row[0]);
+      if (!sec) return;
+      var r = sec.getBoundingClientRect();
+      if (r.top <= limit && r.bottom > 0) chosen = sec;
     });
-  },
-
-  hydrateViewFields: function(sectionId) {
-    if (sectionId === 'settings') {
-      const appNameInput = document.getElementById('appName');
-      const themeInput = document.getElementById('theme');
-      const notifInput = document.getElementById('notifications');
-      const backupInput = document.getElementById('backupInterval');
-
-      if (appNameInput) appNameInput.value = localStorage.getItem('portal_appName') || 'My Application';
-      if (themeInput) themeInput.value = localStorage.getItem('portal_theme') || 'dark';
-      if (notifInput) notifInput.checked = localStorage.getItem('portal_notifications') === 'true';
-      if (backupInput) backupInput.value = localStorage.getItem('portal_backupInterval') || '24';
-    }
-  },
-
-  handleSaveSettings: function() {
-    const appName = document.getElementById('appName')?.value || '';
-    const theme = document.getElementById('theme')?.value || '';
-    const notifications = document.getElementById('notifications')?.checked || false;
-    const backupInterval = document.getElementById('backupInterval')?.value || '';
-
-    localStorage.setItem('portal_appName', appName);
-    localStorage.setItem('portal_theme', theme);
-    localStorage.setItem('portal_notifications', notifications);
-    localStorage.setItem('portal_backupInterval', backupInterval);
-
-    if (typeof Toast !== 'undefined') {
-      Toast.show("Configuration parameters saved securely to localStorage!", "success");
+    if (chosen) {
+      var eb = chosen.querySelector('.section-eyebrow');
+      document.querySelectorAll('.section-eyebrow.is-now').forEach(function (e) {
+        if (e !== eb) e.classList.remove('is-now');
+      });
+      if (eb) eb.classList.add('is-now');
     }
   }
-};
 
-document.addEventListener('DOMContentLoaded', () => AppRouter.init());
+  function onScroll() {
+    if (!spyTicking) {
+      spyTicking = true;
+      requestAnimationFrame(function () { spy(); spyTicking = false; });
+    }
+  }
+
+  /* ═══════════════ Admin panel ═══════════════ */
+  var ADMIN_KEY = 'nexus-admin-v1';
+
+  function loadAdminConfig() {
+    try { return JSON.parse(localStorage.getItem(ADMIN_KEY)) || null; } catch (e) { return null; }
+  }
+  function saveAdminConfig(cfg) {
+    try { localStorage.setItem(ADMIN_KEY, JSON.stringify(cfg)); return true; } catch (e) { return false; }
+  }
+
+  /* Build one service card from data — mirrors the hardcoded markup in index.html */
+  function renderCardHTML(c) {
+    var icon = c.icon
+      ? '<div class="card-icon"><img src="' + esc(c.icon) + '" alt="' + esc(c.name || '') + ' icon" loading="lazy"></div>'
+      : '<div class="card-icon"><span class="card-glyph" aria-hidden="true">◈</span></div>';
+    var meta = [];
+    if (c.ip) meta.push('<span class="ip-chip">' + esc(c.ip) + '</span>');
+    meta.push('<span class="ext-arrow" aria-hidden="true">↗</span>');
+    return '<a class="card" data-host="' + esc(c.host || 'all') + '" data-status="unknown" href="' + esc(c.url || '#') + '" target="_blank" rel="noopener" aria-label="' + esc(c.name || '') + ' — ' + esc(c.desc || '') + '">' +
+      icon +
+      '<div class="card-body"><h3 class="card-name">' + esc(c.name || '') + '</h3><p class="card-desc">' + esc(c.desc || '') + '</p></div>' +
+      '<div class="card-meta">' + meta.join('') + '</div></a>';
+  }
+
+  /* Recompute everything that depends on the current card DOM (counts, pills, tilt, status dots) */
+  function refreshCards() {
+    var grid = document.getElementById('card-grid');
+    if (!grid) return;
+    var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+    Object.keys(statusState).forEach(function (k) { delete statusState[k]; });
+    if (countEl) countEl.textContent = cards.length + ' services';
+    if (heroCount) heroCount.textContent = cards.length;
+    var hostCounts = {};
+    cards.forEach(function (card) { var h = card.getAttribute('data-host') || 'all'; hostCounts[h] = (hostCounts[h] || 0) + 1; });
+    pills.forEach(function (pill) {
+      var host = pill.getAttribute('data-filter') || 'all';
+      var n = host === 'all' ? cards.length : (hostCounts[host] || 0);
+      var badge = pill.querySelector('.pill-count');
+      if (badge) badge.textContent = n;
+    });
+    if (tiltEnabled) attachTilt(grid, '.card');
+    cards.forEach(function (card) {
+      var meta = card.querySelector('.card-meta');
+      if (!meta) return;
+      var dot = document.createElement('span');
+      dot.className = 'card-status is-unknown';
+      dot.setAttribute('title', 'Status not probed — no reachability data in this client');
+      dot.setAttribute('aria-label', 'Status unknown');
+      statusState[card] = 'unknown';
+      updateServiceCount();
+      meta.insertBefore(dot, meta.firstChild);
+    });
+  }
+
+  /* Apply the saved overrides: replace the hardcoded cards with the admin-defined set */
+  function applyAdminOverrides() {
+    var cfg = loadAdminConfig();
+    if (!cfg || !Array.isArray(cfg.cards)) return;
+    var grid = document.getElementById('card-grid');
+    if (!grid) return;
+    grid.innerHTML = cfg.cards.length
+      ? cfg.cards.map(renderCardHTML).join('')
+      : '<p class="admin-empty">No services yet — add one in the Admin panel.</p>';
+    refreshCards();
+  }
+
+  /* Filter the repo list down to the chosen subset (no saved selection = show all) */
+  function filterReposByAdmin(repos) {
+    var cfg = loadAdminConfig();
+    if (!cfg || !Array.isArray(cfg.repos)) return repos;
+    return repos.filter(function (r) { return cfg.repos.indexOf(r.name) !== -1; });
+  }
+
+  /* ─── Admin UI ─── */
+  var adminModal = document.getElementById('admin-modal');
+  var adminScrim = document.getElementById('admin-scrim');
+  var adminCardsEl = document.getElementById('admin-cards');
+  var adminReposEl = document.getElementById('admin-repos');
+  var adminStatusEl = document.getElementById('admin-status');
+  var adminEdits = {};
+
+  function openAdmin() {
+    if (!adminModal) return;
+    adminScrim.hidden = false;
+    adminModal.hidden = false;
+    requestAnimationFrame(function () { adminScrim.classList.add('is-open'); adminModal.classList.add('is-open'); });
+    document.body.style.overflow = 'hidden';
+    renderAdminServices();
+    loadAdminRepos();
+  }
+  function closeAdmin() {
+    if (!adminModal) return;
+    adminScrim.classList.remove('is-open');
+    adminModal.classList.remove('is-open');
+    setTimeout(function () { adminScrim.hidden = true; adminModal.hidden = true; }, 260);
+    document.body.style.overflow = '';
+  }
+
+  function renderAdminServices() {
+    if (!adminCardsEl) return;
+    var cfg = loadAdminConfig();
+    var cards = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : [];
+    if (!cards.length) {
+      adminCardsEl.innerHTML = '<p class="admin-note" style="margin:0 0 12px">No custom services yet — the hardcoded list in index.html is shown until you add some.</p>';
+      return;
+    }
+    adminCardsEl.innerHTML = cards.map(function (c, i) {
+      var id = c.id || 'c' + i;
+      return '<div class="admin-card" data-card-id="' + esc(id) + '">' +
+        '<div class="admin-card-row">' +
+          '<div class="admin-field"><label>Name</label><input data-f="name" value="' + esc(c.name || '') + '"></div>' +
+          '<div class="admin-field"><label>Host</label><input data-f="host" value="' + esc(c.host || '') + '" placeholder="ubuntu / truenas / lan"></div>' +
+          '<div class="admin-field" style="grid-column:1 / -1"><label>Description</label><input data-f="desc" value="' + esc(c.desc || '') + '"></div>' +
+          '<div class="admin-field"><label>URL</label><input data-f="url" value="' + esc(c.url || '') + '" placeholder="https://…"></div>' +
+          '<div class="admin-field"><label>IP / address</label><input data-f="ip" value="' + esc(c.ip || '') + '" placeholder="192.168.1.x"></div>' +
+          '<div class="admin-field" style="grid-column:1 / -1"><label>Icon path (icons/…) or blank for a glyph</label><input data-f="icon" value="' + esc(c.icon || '') + '" placeholder="icons/name.svg"></div>' +
+        '</div>' +
+        '<div class="admin-card-foot"><span class="admin-note">id: ' + esc(id) + '</span><button class="admin-del" type="button" data-del="' + esc(id) + '">Remove</button></div>' +
+      '</div>';
+    }).join('');
+    adminCardsEl.querySelectorAll('[data-f]').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        var row = inp.closest('[data-card-id]');
+        if (!row) return;
+        var id = row.getAttribute('data-card-id');
+        adminEdits[id] = adminEdits[id] || {};
+        adminEdits[id][inp.getAttribute('data-f')] = inp.value;
+      });
+    });
+    adminCardsEl.querySelectorAll('[data-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-del');
+        delete adminEdits[id];
+        renderAdminServices();
+      });
+    });
+  }
+
+  function collectAdminCards() {
+    var cfg = loadAdminConfig();
+    var base = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : [];
+    return base.map(function (c, i) {
+      var id = c.id || 'c' + i;
+      var edits = adminEdits[id] || {};
+      var merged = Object.assign({}, c, edits);
+      merged.id = id;
+      return merged;
+    }).filter(function (c) { return (c.name || '').trim() !== ''; });
+  }
+
+  function loadAdminRepos() {
+    if (!adminReposEl) return;
+    var cfg = loadAdminConfig();
+    var chosen = (cfg && Array.isArray(cfg.repos)) ? cfg.repos : null;
+    adminReposEl.innerHTML = '<p class="admin-note">Loading repositories…</p>';
+    fetch('https://api.github.com/users/mwbreur/repos?sort=pushed&per_page=30', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (repos) {
+        var list = Array.isArray(repos) && repos.length
+          ? repos.filter(function (r) { return r.pushed_at && r.name && r.name !== GH_USER && r.name !== GH_USER + '.github.io'; })
+          : GH_FALLBACK.map(function (r) { return { name: r.name, language: r.lang, description: r.desc }; });
+        adminReposEl.innerHTML = list.map(function (r) {
+          var checked = chosen === null ? true : chosen.indexOf(r.name) !== -1;
+          return '<label class="admin-repo"><input type="checkbox" data-repo="' + esc(r.name) + '"' + (checked ? ' checked' : '') + '>' +
+            '<span class="repo-name">' + esc(r.name) + '</span>' +
+            '<span class="repo-lang">' + esc(r.language || r.lang || '') + '</span></label>';
+        }).join('') || '<p class="admin-note">No repositories found.</p>';
+      })
+      .catch(function () {
+        adminReposEl.innerHTML = GH_FALLBACK.map(function (r) {
+          var checked = chosen === null ? true : chosen.indexOf(r.name) !== -1;
+          return '<label class="admin-repo"><input type="checkbox" data-repo="' + esc(r.name) + '"' + (checked ? ' checked' : '') + '>' +
+            '<span class="repo-name">' + esc(r.name) + '</span><span class="repo-lang">' + esc(r.lang || '') + '</span></label>';
+        }).join('');
+      });
+  }
+
+  function saveAdmin() {
+    var cards = collectAdminCards();
+    var repos = Array.prototype.slice.call(adminReposEl.querySelectorAll('input[type=checkbox]:checked')).map(function (cb) { return cb.getAttribute('data-repo'); });
+    var cfg = { cards: cards, repos: repos };
+    if (!saveAdminConfig(cfg)) { adminStatusEl.textContent = 'Could not save — storage unavailable'; return; }
+    adminEdits = {};
+    applyAdminOverrides();
+    loadGitHubProjects();
+    renderAdminServices();
+    adminStatusEl.textContent = 'Saved · ' + cards.length + ' services, ' + repos.length + ' repos';
+  }
+
+  function resetAdmin() {
+    try { localStorage.removeItem(ADMIN_KEY); } catch (e) {}
+    adminEdits = {};
+    var grid = document.getElementById('card-grid');
+    if (grid) {
+      // restore the hardcoded cards: reload the page so the original markup is back
+      location.reload();
+      return;
+    }
+  }
+
+  /* Wire up */
+  var adminOpen = document.getElementById('admin-open');
+  if (adminOpen) adminOpen.addEventListener('click', openAdmin);
+  var adminClose = document.getElementById('admin-close');
+  if (adminClose) adminClose.addEventListener('click', closeAdmin);
+  if (adminScrim) adminScrim.addEventListener('click', closeAdmin);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && adminModal && !adminModal.hidden) closeAdmin(); });
+  Array.prototype.slice.call(document.querySelectorAll('.admin-tab')).forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.admin-tab').forEach(function (t) { t.classList.toggle('is-active', t === tab); });
+      var which = tab.getAttribute('data-tab');
+      document.getElementById('admin-panel-services').hidden = which !== 'services';
+      document.getElementById('admin-panel-repos').hidden = which !== 'repos';
+    });
+  });
+  var adminAddForm = document.getElementById('admin-add-form');
+  if (adminAddForm) {
+    adminAddForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var name = document.getElementById('new-name').value.trim();
+      if (!name) return;
+      var cfg = loadAdminConfig() || {};
+      var cards = Array.isArray(cfg.cards) ? cfg.cards : [];
+      var id = 'c' + Date.now();
+      cards.push({
+        id: id,
+        name: name,
+        desc: document.getElementById('new-desc').value.trim(),
+        url: document.getElementById('new-url').value.trim(),
+        host: document.getElementById('new-host').value.trim(),
+        ip: document.getElementById('new-ip').value.trim(),
+        icon: document.getElementById('new-icon').value.trim()
+      });
+      saveAdminConfig({ cards: cards, repos: cfg.repos || [] });
+      adminEdits = {};
+      applyAdminOverrides();
+      renderAdminServices();
+      document.getElementById('new-name').value = '';
+      document.getElementById('new-desc').value = '';
+      document.getElementById('new-url').value = '';
+      document.getElementById('new-ip').value = '';
+      document.getElementById('new-icon').value = '';
+      adminStatusEl.textContent = 'Added “' + name + '” — press Save to apply';
+    });
+  }
+  var adminSaveBtn = document.getElementById('admin-save');
+  if (adminSaveBtn) adminSaveBtn.addEventListener('click', saveAdmin);
+  var adminResetBtn = document.getElementById('admin-reset');
+  if (adminResetBtn) adminResetBtn.addEventListener('click', resetAdmin);
+
+  /* Apply saved overrides on boot */
+  applyAdminOverrides();
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+})();
