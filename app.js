@@ -902,7 +902,7 @@
     var cfg = loadAdminConfig();
     var cards = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : [];
     if (!cards.length) {
-      adminCardsEl.innerHTML = '<p class="admin-note" style="margin:0 0 12px">No custom services yet — the hardcoded list in index.html is shown until you add some.</p>';
+      adminCardsEl.innerHTML = '<p class="admin-note" style="margin:0 0 12px">No custom services yet — the built-in card list from index.html is shown. The first service you add replaces it with your own list.</p>';
       return;
     }
     adminCardsEl.innerHTML = cards.map(function (c, i) {
@@ -931,8 +931,20 @@
     adminCardsEl.querySelectorAll('[data-del]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del');
+        var cfg = loadAdminConfig();
+        var removedName = '';
+        if (cfg && Array.isArray(cfg.cards)) {
+          cfg.cards = cfg.cards.filter(function (c, i) {
+            var cid = c.id || 'c' + i;
+            if (cid === id) { removedName = c.name || id; return false; }
+            return true;
+          });
+          saveAdminConfig(cfg);
+        }
         delete adminEdits[id];
+        applyAdminOverrides();
         renderAdminServices();
+        if (adminStatusEl) adminStatusEl.textContent = removedName ? 'Removed “' + removedName + '”' : 'Removed service';
       });
     });
   }
