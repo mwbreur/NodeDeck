@@ -5,12 +5,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#05070f">
-    <meta name="description" content="NEXUS — a modern, techy dashboard for your homelab: every host, service and tool in one place.">
-    <title>NEXUS // HomeLab Portal</title>
+    <meta name="description" content="NodeDeck — a modern, self-hosted control plane & dashboard for your homelab: every host, service and tool in one place.">
+    <title>NodeDeck // Homelab Control Plane</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=10">
+    <link rel="icon" type="image/jpeg" href="icons/nodedeck-logo.jpg">
 </head>
 <body>
     <canvas id="bg-canvas" aria-hidden="true"></canvas>
@@ -19,14 +20,14 @@
     <div class="bg-grid" aria-hidden="true"></div>
 
     <header class="site-header">
-        <a class="brand" href="#top" aria-label="NEXUS HomeLab Portal home">
+        <a class="brand" href="#top" aria-label="NodeDeck Homelab Control Plane home">
             <svg class="brand-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true">
                 <rect x="4" y="4" width="92" height="92" rx="22" stroke="#22d3ee" stroke-width="6" fill="#05070f"/>
                 <polygon points="56,16 26,55 48,55 42,84 74,44 52,44" fill="#22d3ee"/>
             </svg>
             <span class="brand-text">
-                <span class="brand-title">NEXUS</span>
-                <span class="brand-sub">HomeLab Portal · portal.nexus-lab.test</span>
+                <span class="brand-title">NodeDeck</span>
+                <span class="brand-sub">Homelab Control Plane · deck.nodedeck.test</span>
             </span>
         </a>
         <div class="header-right">
@@ -77,7 +78,7 @@
                 </label>
             </div>
             <div class="card-grid reveal" id="card-grid">
-        <a class="card" data-host="lan" data-status="unknown" href="http://pfsense.nexus-lab.test" target="_blank" rel="noopener" aria-label="pfSense Firewall — Primary home gateway firewall managing network isolation, WAN tunnels and hardware DHCP pools.">
+        <a class="card" data-host="lan" data-status="unknown" href="http://pfsense.nodedeck.test" target="_blank" rel="noopener" aria-label="pfSense Firewall — Primary home gateway firewall managing network isolation, WAN tunnels and hardware DHCP pools.">
             <div class="card-icon"><img src="icons/pfsense.svg" alt="pfSense Firewall icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">pfSense Firewall</h3>
@@ -88,7 +89,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="ubuntu" data-status="unknown" href="http://adguard.nexus-lab.test" target="_blank" rel="noopener" aria-label="AdGuard Home — Network-wide ad-blocking engine and split-horizon internal DNS authoritative path manager.">
+        <a class="card" data-host="ubuntu" data-status="unknown" href="http://adguard.nodedeck.test" target="_blank" rel="noopener" aria-label="AdGuard Home — Network-wide ad-blocking engine and split-horizon internal DNS authoritative path manager.">
             <div class="card-icon"><img src="icons/adguard-home.svg" alt="AdGuard Home icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">AdGuard Home</h3>
@@ -110,7 +111,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="ubuntu" data-timeout="45000" href="https://haven.nexus-lab.test" target="_blank" rel="noopener" aria-label="Haven — Dedicated internal service host on the home network.">
+        <a class="card" data-host="ubuntu" data-timeout="45000" href="https://haven.nodedeck.test" target="_blank" rel="noopener" aria-label="Haven — Dedicated internal service host on the home network.">
             <div class="card-icon"><img src="icons/haven.png" alt="Haven icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Haven</h3>
@@ -121,7 +122,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="ubuntu" href="https://portainer.nexus-lab.test" target="_blank" rel="noopener" aria-label="Portainer — Docker container orchestration engine, monitoring stacks and environment deployments.">
+        <a class="card" data-host="ubuntu" href="https://portainer.nodedeck.test" target="_blank" rel="noopener" aria-label="Portainer — Docker container orchestration engine, monitoring stacks and environment deployments.">
             <div class="card-icon"><img src="icons/portainer.svg" alt="Portainer icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Portainer</h3>
@@ -143,7 +144,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="truenas" href="https://cloud.nexus-lab.test" target="_blank" rel="noopener" aria-label="OpenCloud — Self-hosted cloud to access and manage files remotely.">
+        <a class="card" data-host="truenas" href="https://cloud.nodedeck.test" target="_blank" rel="noopener" aria-label="OpenCloud — Self-hosted cloud to access and manage files remotely.">
             <div class="card-icon"><img src="icons/opencloud.svg" alt="OpenCloud icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">OpenCloud</h3>
@@ -154,7 +155,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="truenas" href="https://ha.nexus-lab.test" target="_blank" rel="noopener" aria-label="Home Assistant — Smart household platform backend handling home automation, IoT triggers and dashboard pipelines.">
+        <a class="card" data-host="truenas" href="https://ha.nodedeck.test" target="_blank" rel="noopener" aria-label="Home Assistant — Smart household platform backend handling home automation, IoT triggers and dashboard pipelines.">
             <div class="card-icon"><img src="icons/home-assistant.svg" alt="Home Assistant icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Home Assistant</h3>
@@ -165,7 +166,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="truenas" href="https://chat.nexus-lab.test" target="_blank" rel="noopener" aria-label="Mattermost — Self-hosted team chat and collaboration hub for the whole homelab.">
+        <a class="card" data-host="truenas" href="https://chat.nodedeck.test" target="_blank" rel="noopener" aria-label="Mattermost — Self-hosted team chat and collaboration hub for the whole homelab.">
             <div class="card-icon"><img src="icons/mattermost.svg" alt="Mattermost icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Mattermost</h3>
@@ -176,7 +177,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="truenas" href="https://truenas.nexus-lab.test" target="_blank" rel="noopener" aria-label="TrueNAS Host — Dedicated NAS hosting files and network shares alongside Docker containers.">
+        <a class="card" data-host="truenas" href="https://truenas.nodedeck.test" target="_blank" rel="noopener" aria-label="TrueNAS Host — Dedicated NAS hosting files and network shares alongside Docker containers.">
             <div class="card-icon"><img src="icons/truenas.svg" alt="TrueNAS icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">TrueNAS Host</h3>
@@ -187,7 +188,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="truenas" href="https://status.nexus-lab.test" target="_blank" rel="noopener" aria-label="Uptime Kuma — Public monitoring matrix attached directly to the internal Portainer headless runner.">
+        <a class="card" data-host="truenas" href="https://status.nodedeck.test" target="_blank" rel="noopener" aria-label="Uptime Kuma — Public monitoring matrix attached directly to the internal Portainer headless runner.">
             <div class="card-icon"><img src="icons/uptime-kuma.svg" alt="Uptime Kuma icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Uptime Kuma</h3>
@@ -198,7 +199,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="lan" href="https://unsloth.nexus-lab.test" target="_blank" rel="noopener" aria-label="Unsloth Host — Dedicated processing hardware cluster assigned to high-performance local web applications.">
+        <a class="card" data-host="lan" href="https://unsloth.nodedeck.test" target="_blank" rel="noopener" aria-label="Unsloth Host — Dedicated processing hardware cluster assigned to high-performance local web applications.">
             <div class="card-icon"><img src="icons/unsloth.svg" alt="Unsloth icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Unsloth Host</h3>
@@ -209,7 +210,7 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
-        <a class="card" data-host="lan" href="https://dsm.nexus-lab.test" target="_blank" rel="noopener" aria-label="Synology — Network-attached storage — shared folders, backups and services for the whole homelab.">
+        <a class="card" data-host="lan" href="https://dsm.nodedeck.test" target="_blank" rel="noopener" aria-label="Synology — Network-attached storage — shared folders, backups and services for the whole homelab.">
             <div class="card-icon"><img src="icons/synology.svg" alt="Synology icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Synology</h3>
@@ -220,14 +221,14 @@
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
                 </a>
-        <a class="card card-editor" data-host="tooling" href="https://portal-editor.nexus-lab.test/" target="_blank" rel="noopener" aria-label="Portal Editor — Online file editor — edit and create temporary files, copy/paste, move files and update the main portal.">
+        <a class="card card-editor" data-host="tooling" href="https://portal-editor.nodedeck.test/" target="_blank" rel="noopener" aria-label="Portal Editor — Online file editor — edit and create temporary files, copy/paste, move files and update the main portal.">
             <div class="card-icon"><img src="icons/code.svg" alt="Portal Editor icon" loading="lazy"></div>
             <div class="card-body">
                 <h3 class="card-name">Portal Editor</h3>
                 <p class="card-desc">Online file editor — edit and create temporary files, copy/paste, move files and update the main portal.</p>
             </div>
             <div class="card-meta">
-                <span class="ip-chip">portal-editor.nexus-lab.test</span>
+                <span class="ip-chip">portal-editor.nodedeck.test</span>
                 <span class="ext-arrow" aria-hidden="true">↗</span>
             </div>
         </a>
@@ -241,7 +242,7 @@
                 <span class="section-line" aria-hidden="true"></span>
             </div>
             <div class="topology-frame reveal">
-                <svg id="topology-svg" viewBox="0 0 1200 660" role="img" aria-label="Network topology: pfSense firewall (192.0.2.1) routes through the Juniper EX4200 switch (switch.nexus-lab.test, 192.0.2.6) to four hosts — Ubuntu Server 26.04 Docker host (192.0.2.2: AdGuard Home, Haven, Portainer, UniFi OS Console, Alpine WebServer, Whatsupdocker), TrueNAS (192.0.2.5: Home Assistant, Mattermost, Nginx Proxy Manager, OpenCloud, Uptime Kuma, Vaultwarden), Ubuntu Server 26.04 Unsloth Studio host (192.0.2.8) and Synology (192.0.2.9).">
+                <svg id="topology-svg" viewBox="0 0 1200 660" role="img" aria-label="Network topology: pfSense firewall (192.0.2.1) routes through the Juniper EX4200 switch (switch.nodedeck.test, 192.0.2.6) to four hosts — Ubuntu Server 26.04 Docker host (192.0.2.2: AdGuard Home, Haven, Portainer, UniFi OS Console, Alpine WebServer, Whatsupdocker), TrueNAS (192.0.2.5: Home Assistant, Mattermost, Nginx Proxy Manager, OpenCloud, Uptime Kuma, Vaultwarden), Ubuntu Server 26.04 Unsloth Studio host (192.0.2.8) and Synology (192.0.2.9).">
                     <defs>
                         <linearGradient id="edge-grad" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0" stop-color="#22d3ee" stop-opacity="0.55"/>
@@ -285,15 +286,15 @@
             </div>
             <ul class="download-list reveal">
                 <li class="download-row">
-                    <a href="https://portal.nexus-lab.test/CyberTracker2026.exe" target="_blank" rel="noopener"><span class="dl-icon">⚙️</span><span class="dl-name">CyberTracker2026.exe</span><span class="dl-meta">v2026 · .EXE · 11.9 MB</span></a>
+                    <a href="https://portal.nodedeck.test/CyberTracker2026.exe" target="_blank" rel="noopener"><span class="dl-icon">⚙️</span><span class="dl-name">CyberTracker2026.exe</span><span class="dl-meta">v2026 · .EXE · 11.9 MB</span></a>
                 </li>
                 <li class="download-row">
-                    <a href="https://portal.nexus-lab.test/backup-script.sh" target="_blank" rel="noopener"><span class="dl-icon"><img src="icons/code.svg" alt="" loading="lazy"></span><span class="dl-name">backup-script.sh</span><span class="dl-meta">Shell script · 1.4 KB</span></a>
-                    <button class="copy-btn" type="button" data-copy="curl -O https://portal.nexus-lab.test/backup-script.sh" aria-label="Copy curl command for backup-script.sh"><span class="copy-btn-label">Copy curl</span></button>
+                    <a href="https://portal.nodedeck.test/backup-script.sh" target="_blank" rel="noopener"><span class="dl-icon"><img src="icons/code.svg" alt="" loading="lazy"></span><span class="dl-name">backup-script.sh</span><span class="dl-meta">Shell script · 1.4 KB</span></a>
+                    <button class="copy-btn" type="button" data-copy="curl -O https://portal.nodedeck.test/backup-script.sh" aria-label="Copy curl command for backup-script.sh"><span class="copy-btn-label">Copy curl</span></button>
                 </li>
                 <li class="download-row">
-                    <a href="https://portal.nexus-lab.test/docker-compose-template.yaml" target="_blank" rel="noopener"><span class="dl-icon"><img src="icons/docker.svg" alt="" loading="lazy"></span><span class="dl-name">docker-compose-template.yaml</span><span class="dl-meta">Compose template · 1.5 KB</span></a>
-                    <button class="copy-btn" type="button" data-copy="curl -O https://portal.nexus-lab.test/docker-compose-template.yaml" aria-label="Copy curl command for docker-compose-template.yaml"><span class="copy-btn-label">Copy curl</span></button>
+                    <a href="https://portal.nodedeck.test/docker-compose-template.yaml" target="_blank" rel="noopener"><span class="dl-icon"><img src="icons/docker.svg" alt="" loading="lazy"></span><span class="dl-name">docker-compose-template.yaml</span><span class="dl-meta">Compose template · 1.5 KB</span></a>
+                    <button class="copy-btn" type="button" data-copy="curl -O https://portal.nodedeck.test/docker-compose-template.yaml" aria-label="Copy curl command for docker-compose-template.yaml"><span class="copy-btn-label">Copy curl</span></button>
                </li>
            </ul>
        </section>
@@ -303,14 +304,14 @@
            </div>
         </main>
         <footer class="site-footer">
-        <span>NEXUS — self-hosted &amp; maintained in-house</span>
+        <span>NodeDeck — self-hosted &amp; maintained in-house</span>
         <span class="footer-sep" aria-hidden="true">•</span>
         <span>Built with ♥ and a lot of Docker</span>
     </footer>
 
     <!-- console boot overlay -->
     <div class="boot" id="boot" aria-hidden="true">
-        <div class="boot-brand">NEXUS CONSOLE</div>
+        <div class="boot-brand">NODEDECK CONSOLE</div>
         <pre class="boot-log" id="boot-log" role="log" aria-live="off"></pre>
         <span class="boot-skip">esc to skip</span>
     </div>

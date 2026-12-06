@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS // HomeLab Portal — app logic
+   NodeDeck // Homelab Control Plane — app logic
    backdrop · rolling hover · filter + search · live topology
    ============================================================ */
 (function () {
@@ -422,7 +422,7 @@
     drawNode(600, 118, 250, 58, 'icons/pfsense.svg', 'pfSense Firewall', '192.0.2.1 · Router / Gateway', true);
 
     /* Switch */
-    drawNode(600, 246, 300, 66, 'icons/juniper.svg', 'Juniper EX4200', 'switch.nexus-lab.test · 192.0.2.6 · LAN core', false);
+    drawNode(600, 246, 300, 66, 'icons/juniper.svg', 'Juniper EX4200', 'switch.nodedeck.test · 192.0.2.6 · LAN core', false);
 
     /* Hosts */
     var hosts = [
@@ -518,7 +518,7 @@
   }
 
 /* ============================================================
-   NEXUS console layer — boot · scramble · hud · palette · spy
+   NodeDeck console layer — boot · scramble · hud · palette · spy
    ============================================================ */
   function $(sel, root) { return root ? root.querySelector(sel) : document.querySelector(sel); }
 
@@ -530,7 +530,7 @@
   var bootDone = false;
 
   var BOOT_LINES = [
-    ['[0.01] nexus-core · mesh uplink handshake .......... ', 'ok'],
+    ['[0.01] nodedeck-core · mesh uplink handshake .......... ', 'ok'],
     ['[0.11] mounting /srv/rootfs ....................... ', 'ok'],
     ['[0.24] routing 192.0.2.0/24 → pfSense ........... ', 'ok'],
     ['[0.38] dns · adguard split-horizon ................ ', 'ok'],
@@ -796,7 +796,7 @@
   }
 
   /* ═══════════════ Admin panel ═══════════════ */
-  var ADMIN_KEY = 'nexus-admin-v1';
+  var ADMIN_KEY = 'nodedeck-admin-v1';
 
   function loadAdminConfig() {
     try { return JSON.parse(localStorage.getItem(ADMIN_KEY)) || null; } catch (e) { return null; }

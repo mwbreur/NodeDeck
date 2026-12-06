@@ -1,12 +1,12 @@
-![NEXUS // HomeLab Portal](icons/readme-hero.png)
+![NodeDeck — Self-Hosted Homelab Control Plane](icons/nodedeck-banner.jpg)
 
-# NEXUS — HomeLab Portal
+# NodeDeck — Self-Hosted Homelab Control Plane
 
 A single-page, dark sci-fi styled dashboard for my home lab: live service status,
 network topology, GitHub projects and downloads — all in one static page with
 no build step and no dependencies.
 
-**Live site:** <https://mwbreur.github.io/management-portal/> (served from `main` via GitHub Pages)
+**Live site:** <https://mwbreur.github.io/NodeDeck/> (served from `main` via GitHub Pages)
 
 ![Portal admin editor](icons/admin-editor.png)
 
@@ -25,7 +25,7 @@ no build step and no dependencies.
   service.
 - **⚙ Admin panel** — add, edit and remove service cards and choose which
   GitHub repos are shown. Everything is stored per-browser in
-  `localStorage` (`nexus-admin-v1`); the 14 built-in cards can be edited or
+  `localStorage` (`nodedeck-admin-v1`); the 14 built-in cards can be edited or
   removed directly (the panel works on a copy of them), and destructive
   actions ask for confirmation. No password — changes live in your browser
   only.
@@ -35,8 +35,8 @@ no build step and no dependencies.
 It's a static site — any web server works:
 
 ```bash
-git clone git@github.com:mwbreur/management-portal.git
-cd management-portal
+git clone https://github.com/mwbreur/NodeDeck.git
+cd NodeDeck
 python3 -m http.server 8097
 # open http://127.0.0.1:8097/
 ```
@@ -59,5 +59,5 @@ There is no build system. After changing `app.js`, bump the cache-buster in
 
 ## History
 
-- `main` — the current NEXUS redesign with the admin panel.
+- `main` — the current NodeDeck redesign with the admin panel.
 - `legacy` — the pre-redesign portal, kept for reference.
