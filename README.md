@@ -1,3 +1,5 @@
+![NEXUS // HomeLab Portal](icons/readme-hero.png)
+
 # NEXUS — HomeLab Portal
 
 A single-page, dark sci-fi styled dashboard for my home lab: live service status,
@@ -6,7 +8,7 @@ no build step and no dependencies.
 
 **Live site:** <https://mwbreur.github.io/management-portal/> (served from `main` via GitHub Pages)
 
-![Portal admin editor](icons/portal-editor.png)
+![Portal admin editor](icons/admin-editor.png)
 
 ## Features
 
@@ -23,8 +25,10 @@ no build step and no dependencies.
   service.
 - **⚙ Admin panel** — add, edit and remove service cards and choose which
   GitHub repos are shown. Everything is stored per-browser in
-  `localStorage` (`nexus-admin-v1`); the built-in cards are kept as the
-  starting point, and destructive actions ask for confirmation.
+  `localStorage` (`nexus-admin-v1`); the 14 built-in cards can be edited or
+  removed directly (the panel works on a copy of them), and destructive
+  actions ask for confirmation. No password — changes live in your browser
+  only.
 
 ## Running it
 

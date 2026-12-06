@@ -419,17 +419,17 @@
   }
 
       /* pfSense */
-    drawNode(600, 118, 250, 58, 'icons/pfsense.svg', 'pfSense Firewall', '192.168.1.1 · Router / Gateway', true);
+    drawNode(600, 118, 250, 58, 'icons/pfsense.svg', 'pfSense Firewall', '192.0.2.1 · Router / Gateway', true);
 
     /* Switch */
-    drawNode(600, 246, 300, 66, 'icons/juniper.svg', 'Juniper EX4200', 'switch.mwbreur.eu · 192.168.1.6 · LAN core', false);
+    drawNode(600, 246, 300, 66, 'icons/juniper.svg', 'Juniper EX4200', 'switch.nexus-lab.test · 192.0.2.6 · LAN core', false);
 
     /* Hosts */
     var hosts = [
-      { x: 165, name: 'Ubuntu Server 26.04', ip: '192.168.1.2 · Docker host', icon: 'icons/docker.svg', services: ['AdGuard Home', 'Haven', 'Portainer', 'UniFi OS Console', 'Alpine WebServer', 'Whatsupdocker'] },
-      { x: 455, name: 'TrueNAS',   ip: '192.168.1.5 · NAS + apps', icon: 'icons/truenas.svg', services: ['Home Assistant', 'Mattermost', 'Nginx Proxy Manager', 'OpenCloud', 'Uptime Kuma', 'Vaultwarden'] },
-      { x: 745, name: 'Ubuntu Server 26.04', ip: '192.168.1.8 · Unsloth Studio', icon: 'icons/unsloth.svg', services: ['Unsloth Studio'] },
-      { x: 1035, name: 'Synology',   ip: '192.168.1.9', icon: 'icons/synology.svg', services: ['Synology NAS'] }
+      { x: 165, name: 'Ubuntu Server 26.04', ip: '192.0.2.2 · Docker host', icon: 'icons/docker.svg', services: ['AdGuard Home', 'Haven', 'Portainer', 'UniFi OS Console', 'Alpine WebServer', 'Whatsupdocker'] },
+      { x: 455, name: 'TrueNAS',   ip: '192.0.2.5 · NAS + apps', icon: 'icons/truenas.svg', services: ['Home Assistant', 'Mattermost', 'Nginx Proxy Manager', 'OpenCloud', 'Uptime Kuma', 'Vaultwarden'] },
+      { x: 745, name: 'Ubuntu Server 26.04', ip: '192.0.2.8 · Unsloth Studio', icon: 'icons/unsloth.svg', services: ['Unsloth Studio'] },
+      { x: 1035, name: 'Synology',   ip: '192.0.2.9', icon: 'icons/synology.svg', services: ['Synology NAS'] }
     ];
 
     var HOST_TOP = 400;
@@ -532,7 +532,7 @@
   var BOOT_LINES = [
     ['[0.01] nexus-core · mesh uplink handshake .......... ', 'ok'],
     ['[0.11] mounting /srv/rootfs ....................... ', 'ok'],
-    ['[0.24] routing 192.168.1.0/24 → pfSense ........... ', 'ok'],
+    ['[0.24] routing 192.0.2.0/24 → pfSense ........... ', 'ok'],
     ['[0.38] dns · adguard split-horizon ................ ', 'ok'],
     ['[0.51] tls certs · 4 rotations verified ........... ', 'ok'],
     ['[0.68] resolving 14 service endpoints ............. ', 'ok'],
@@ -855,6 +855,7 @@
     if (!cfg || !Array.isArray(cfg.cards)) return;
     var grid = document.getElementById('card-grid');
     if (!grid) return;
+    domSnapshot = null; /* grid content changed — any DOM snapshot is stale */
     grid.innerHTML = cfg.cards.length
       ? cfg.cards.map(renderCardHTML).join('')
       : '<p class="admin-empty">No services yet — add one in the Admin panel.</p>';
@@ -875,6 +876,17 @@
   var adminReposEl = document.getElementById('admin-repos');
   var adminStatusEl = document.getElementById('admin-status');
   var adminEdits = {};
+  /* Cached snapshot of the built-in cards so ids stay stable while editing */
+  var domSnapshot = null;
+
+  /* The cards the admin panel edits: saved config when there is one, otherwise
+     a snapshot of the built-in cards, so they are editable from the first open */
+  function editableCards() {
+    var cfg = loadAdminConfig();
+    if (cfg && Array.isArray(cfg.cards) && cfg.cards.length) return cfg.cards;
+    if (!domSnapshot) domSnapshot = collectDomCards();
+    return domSnapshot;
+  }
 
   function openAdmin() {
     if (!adminModal) return;
@@ -895,13 +907,17 @@
 
   function renderAdminServices() {
     if (!adminCardsEl) return;
-    var cfg = loadAdminConfig();
-    var cards = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : [];
+    var cfg0 = loadAdminConfig();
+    var saved = cfg0 && Array.isArray(cfg0.cards) && cfg0.cards.length;
+    var cards = saved ? cfg0.cards : (domSnapshot || (domSnapshot = collectDomCards()));
+    var html = saved
+      ? ''
+      : '<p class="admin-note" style="margin:0 0 12px">This is a copy of the built-in cards — edit or remove any of them below, then press <strong>Save changes</strong> to keep it.</p>';
     if (!cards.length) {
-      adminCardsEl.innerHTML = '<p class="admin-note" style="margin:0 0 12px">No custom services yet — the built-in card list from index.html is shown. The first service you add keeps these cards and starts your own editable list.</p>';
+      adminCardsEl.innerHTML = html + '<p class="admin-note" style="margin:0 0 12px">No services yet — add one below.</p>';
       return;
     }
-    adminCardsEl.innerHTML = cards.map(function (c, i) {
+    html += cards.map(function (c, i) {
       var id = c.id || 'c' + i;
       return '<div class="admin-card" data-card-id="' + esc(id) + '">' +
         '<div class="admin-card-row">' +
@@ -909,12 +925,13 @@
           '<div class="admin-field"><label>Host</label><input data-f="host" value="' + esc(c.host || '') + '" placeholder="ubuntu / truenas / lan"></div>' +
           '<div class="admin-field" style="grid-column:1 / -1"><label>Description</label><input data-f="desc" value="' + esc(c.desc || '') + '"></div>' +
           '<div class="admin-field"><label>URL</label><input data-f="url" value="' + esc(c.url || '') + '" placeholder="https://…"></div>' +
-          '<div class="admin-field"><label>IP / address</label><input data-f="ip" value="' + esc(c.ip || '') + '" placeholder="192.168.1.x"></div>' +
+          '<div class="admin-field"><label>IP / address</label><input data-f="ip" value="' + esc(c.ip || '') + '" placeholder="192.0.2.x"></div>' +
           '<div class="admin-field" style="grid-column:1 / -1"><label>Icon path (icons/…) or blank for a glyph</label><input data-f="icon" value="' + esc(c.icon || '') + '" placeholder="icons/name.svg"></div>' +
         '</div>' +
         '<div class="admin-card-foot"><span class="admin-note">id: ' + esc(id) + '</span><button class="admin-del" type="button" data-del="' + esc(id) + '">Remove</button></div>' +
       '</div>';
     }).join('');
+    adminCardsEl.innerHTML = html;
     adminCardsEl.querySelectorAll('[data-f]').forEach(function (inp) {
       inp.addEventListener('input', function () {
         var row = inp.closest('[data-card-id]');
@@ -930,14 +947,13 @@
         if (!window.confirm('Remove this service from your portal?')) return;
         var cfg = loadAdminConfig();
         var removedName = '';
-        if (cfg && Array.isArray(cfg.cards)) {
-          cfg.cards = cfg.cards.filter(function (c, i) {
-            var cid = c.id || 'c' + i;
-            if (cid === id) { removedName = c.name || id; return false; }
-            return true;
-          });
-          saveAdminConfig(cfg);
-        }
+        if (!cfg || !Array.isArray(cfg.cards)) cfg = { cards: editableCards().slice() };
+        cfg.cards = cfg.cards.filter(function (c, i) {
+          var cid = c.id || 'c' + i;
+          if (cid === id) { removedName = c.name || id; return false; }
+          return true;
+        });
+        saveAdminConfig(cfg);
         delete adminEdits[id];
         applyAdminOverrides();
         renderAdminServices();
@@ -947,8 +963,7 @@
   }
 
   function collectAdminCards() {
-    var cfg = loadAdminConfig();
-    var base = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : [];
+    var base = editableCards();
     return base.map(function (c, i) {
       var id = c.id || 'c' + i;
       var edits = adminEdits[id] || {};
@@ -1055,7 +1070,8 @@
       var name = document.getElementById('new-name').value.trim();
       if (!name) return;
       var cfg = loadAdminConfig() || {};
-      var cards = (Array.isArray(cfg.cards) && cfg.cards.length) ? cfg.cards.slice() : collectDomCards();
+      /* collectAdminCards() merges any in-progress edits to existing cards */
+      var cards = collectAdminCards();
       var id = 'c' + Date.now();
       cards.push({
         id: id,
@@ -1066,7 +1082,9 @@
         ip: document.getElementById('new-ip').value.trim(),
         icon: document.getElementById('new-icon').value.trim()
       });
-      saveAdminConfig({ cards: cards, repos: cfg.repos || [] });
+      /* keep the repos key absent unless a real selection exists, so an absent
+         selection keeps meaning "show all" instead of "show none" */
+      saveAdminConfig({ cards: cards, repos: Array.isArray(cfg.repos) ? cfg.repos : undefined });
       adminEdits = {};
       applyAdminOverrides();
       renderAdminServices();
