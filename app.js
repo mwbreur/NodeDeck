@@ -26,7 +26,7 @@
       if (statusState[c] === 'up') up++;
     });
     if (pending || !countEl || done === 0) return;
-    countEl.textContent = done + ' services · ' + up + ' up';
+    countEl.textContent = done + (done === 1 ? ' service · ' : ' services · ') + up + ' up';
     if (headerStatusEl && up === done && up > 0) headerStatusEl.classList.add('is-all-up');
   }
 
@@ -825,7 +825,7 @@
     if (!grid) return;
     var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
     Object.keys(statusState).forEach(function (k) { delete statusState[k]; });
-    if (countEl) countEl.textContent = cards.length + ' services';
+    if (countEl) countEl.textContent = cards.length + (cards.length === 1 ? ' service' : ' services');
     if (heroCount) heroCount.textContent = cards.length;
     var hostCounts = {};
     cards.forEach(function (card) { var h = card.getAttribute('data-host') || 'all'; hostCounts[h] = (hostCounts[h] || 0) + 1; });
@@ -898,7 +898,7 @@
     var cfg = loadAdminConfig();
     var cards = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : [];
     if (!cards.length) {
-      adminCardsEl.innerHTML = '<p class="admin-note" style="margin:0 0 12px">No custom services yet — the built-in card list from index.html is shown. The first service you add replaces it with your own list.</p>';
+      adminCardsEl.innerHTML = '<p class="admin-note" style="margin:0 0 12px">No custom services yet — the built-in card list from index.html is shown. The first service you add keeps these cards and starts your own editable list.</p>';
       return;
     }
     adminCardsEl.innerHTML = cards.map(function (c, i) {
@@ -927,6 +927,7 @@
     adminCardsEl.querySelectorAll('[data-del]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del');
+        if (!window.confirm('Remove this service from your portal?')) return;
         var cfg = loadAdminConfig();
         var removedName = '';
         if (cfg && Array.isArray(cfg.cards)) {
@@ -984,6 +985,30 @@
       });
   }
 
+  /* Snapshot the currently shown (built-in) cards into config shape so the first
+     "Add service" keeps them instead of wiping the list down to one card */
+  function collectDomCards() {
+    var grid = document.getElementById('card-grid');
+    if (!grid) return [];
+    return Array.prototype.slice.call(grid.querySelectorAll('.card')).map(function (card, i) {
+      var img = card.querySelector('.card-icon img');
+      var nameEl = card.querySelector('.card-name');
+      var descEl = card.querySelector('.card-desc');
+      var ipEl = card.querySelector('.ip-chip');
+      var src = img ? (img.getAttribute('src') || '') : '';
+      var iconIdx = src.indexOf('icons/');
+      return {
+        id: 'b' + Date.now() + '-' + i,
+        name: (nameEl ? nameEl.textContent : '').trim(),
+        host: card.getAttribute('data-host') || '',
+        desc: (descEl ? descEl.textContent : '').trim(),
+        url: (card.getAttribute('href') || '').trim(),
+        ip: (ipEl ? ipEl.textContent : '').trim(),
+        icon: iconIdx > -1 ? src.slice(iconIdx) : ''
+      };
+    });
+  }
+
   function saveAdmin() {
     var cards = collectAdminCards();
     var repos = Array.prototype.slice.call(adminReposEl.querySelectorAll('input[type=checkbox]:checked')).map(function (cb) { return cb.getAttribute('data-repo'); });
@@ -993,10 +1018,11 @@
     applyAdminOverrides();
     loadGitHubProjects();
     renderAdminServices();
-    adminStatusEl.textContent = 'Saved · ' + cards.length + ' services, ' + repos.length + ' repos';
+    adminStatusEl.textContent = 'Saved · ' + cards.length + (cards.length === 1 ? ' service, ' : ' services, ') + repos.length + (repos.length === 1 ? ' repo' : ' repos');
   }
 
   function resetAdmin() {
+    if (!window.confirm('Reset services and repo choices to the defaults? This clears your saved changes.')) return;
     try { localStorage.removeItem(ADMIN_KEY); } catch (e) {}
     adminEdits = {};
     var grid = document.getElementById('card-grid');
@@ -1029,7 +1055,7 @@
       var name = document.getElementById('new-name').value.trim();
       if (!name) return;
       var cfg = loadAdminConfig() || {};
-      var cards = Array.isArray(cfg.cards) ? cfg.cards : [];
+      var cards = (Array.isArray(cfg.cards) && cfg.cards.length) ? cfg.cards.slice() : collectDomCards();
       var id = 'c' + Date.now();
       cards.push({
         id: id,
