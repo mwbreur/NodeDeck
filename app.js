@@ -516,14 +516,10 @@
     }
     requestAnimationFrame(tick);
   }
-})();
 
 /* ============================================================
    NEXUS console layer — boot · scramble · hud · palette · spy
    ============================================================ */
-(function labConsole() {
-  'use strict';
-
   function $(sel, root) { return root ? root.querySelector(sel) : document.querySelector(sel); }
 
   /* ---------- console boot ---------- */
