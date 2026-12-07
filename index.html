@@ -352,6 +352,9 @@
         <footer class="admin-foot">
             <span class="admin-note" id="admin-status"></span>
             <span class="spacer"></span>
+            <button class="admin-btn ghost" id="admin-export" type="button" title="Download your saved NodeDeck config as JSON">Export JSON</button>
+            <button class="admin-btn ghost" id="admin-import" type="button" title="Import a previously exported NodeDeck JSON config">Import JSON</button>
+            <input type="file" id="admin-import-file" accept=".json,application/json" hidden>
             <button class="admin-btn ghost" id="admin-reset" type="button">Reset to defaults</button>
             <button class="admin-btn" id="admin-save" type="button">Save changes</button>
         </footer>

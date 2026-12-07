@@ -208,7 +208,6 @@
           ctx.fill();
         }
       }
-      drops.sort(function (a, b) { return (a.depth ? 1 : 0) - (b.depth ? 1 : 0); });
       for (var i = 0; i < drops.length; i++) {
         var d = drops[i];
         var pxShift = d.depth ? PX * 1.6 : PX * .55;
@@ -232,7 +231,9 @@
       }
     }
 
+    var bgRafId = 0;
     function step() {
+      if (document.hidden) { bgRafId = 0; return; }
       var needW = Math.floor(window.innerWidth * dpr);
       var needH = Math.floor(window.innerHeight * dpr);
       if (canvas.width !== needW || canvas.height !== needH) { resize(); initDrops(); }
@@ -245,14 +246,13 @@
         d.wobble += 0.012;
         d.x += Math.sin(d.wobble) * 0.18 + d.drift * 0.2;
         if (d.y - d.len > H || d.x < -40 || d.x > W + 40) {
-          var splashX = d.y - d.len / 2 > -40 && d.y - d.len / 2 < H && d.depth && Math.random() < 0.5 ? (d.x + PX * 1.6) : -1;
           drops[i] = makeDrop(false, d.depth);
         } else if (d.depth && d.y > floorBase && Math.random() < 0.4 && !ripples.some(function (r) { return Math.abs(r.x - d.x) < 60; })) {
           ripples.push({ x: d.x, y: floorBase - 2 + Math.random() * 6, r: 0, alpha: .5 });
         }
       }
       drawFrame();
-      requestAnimationFrame(step);
+      bgRafId = requestAnimationFrame(step);
     }
 
     window.addEventListener('pointermove', function (e) {
@@ -264,10 +264,17 @@
     var DROP_COUNT = 62;
 
     resize(); initDrops();
-    window.addEventListener('resize', function () { resize(); initDrops(); });
-    window.addEventListener('orientationchange', function () { resize(); initDrops(); });
-    setTimeout(function () { resize(); initDrops(); }, 400);
-    requestAnimationFrame(step);
+    window.addEventListener('resize', function () { resize(); initDrops(); if (reduceMotion) drawFrame(); });
+    window.addEventListener('orientationchange', function () { resize(); initDrops(); if (reduceMotion) drawFrame(); });
+    setTimeout(function () { resize(); initDrops(); if (reduceMotion) drawFrame(); }, 400);
+    if (reduceMotion) {
+      drawFrame();
+    } else {
+      bgRafId = requestAnimationFrame(step);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && !bgRafId) bgRafId = requestAnimationFrame(step);
+      });
+    }
   }
 
   /* ---------- filter pills + search ---------- */
@@ -518,7 +525,9 @@
     }
 
     var last = performance.now();
+    var topoRafId = 0;
     function tick(now) {
+      if (document.hidden) { topoRafId = 0; return; }
       var dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       for (var i = 0; i < particles.length; i++) {
@@ -528,9 +537,16 @@
         if (p.t < 0) p.t += 1;
       }
       placeParticles();
-      requestAnimationFrame(tick);
+      topoRafId = requestAnimationFrame(tick);
     }
-    requestAnimationFrame(tick);
+    if (reduceMotion) {
+      placeParticles();
+    } else {
+      topoRafId = requestAnimationFrame(tick);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && !topoRafId) { last = performance.now(); topoRafId = requestAnimationFrame(tick); }
+      });
+    }
   }
 
 /* ============================================================
@@ -692,6 +708,21 @@
     { t: 'github',   sub: "what he's building", go: '#projects' },
     { t: 'tools',    sub: 'installs & downloads', go: '#downloads' }
   ];
+  function getAllPalCmds() {
+    var svcCmds = Array.prototype.slice.call(document.querySelectorAll('#card-grid .card')).map(function (card) {
+      var name = ((card.querySelector('.card-name') || {}).textContent || '').trim();
+      var ip = ((card.querySelector('.ip-chip') || {}).textContent || '').trim();
+      var host = card.getAttribute('data-host') || '';
+      var href = card.getAttribute('href') || '';
+      return {
+        t: name || href,
+        sub: [ip, host].filter(Boolean).join(' · ') || 'service',
+        href: href,
+        searchText: [name, ip, host, ((card.querySelector('.card-desc') || {}).textContent || '')].join(' ').toLowerCase()
+      };
+    });
+    return svcCmds.concat(CMDS);
+  }
   var palIndex = 0;
   var palFiltered = CMDS.slice();
   var palOpenState = false;
@@ -705,7 +736,7 @@
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', i === palIndex ? 'true' : 'false');
       var label = document.createElement('span');
-      label.textContent = '› ' + c.t;
+      label.textContent = (c.href ? '◈ ' : '› ') + c.t;
       var sub = document.createElement('span');
       sub.textContent = c.sub;
       sub.style.opacity = '.55';
@@ -726,8 +757,14 @@
     var c = palFiltered[i];
     if (!c) return;
     closePal();
-    var sec = document.getElementById(c.go.slice(1));
-    if (sec) sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    if (c.href && /^https?:\/\//i.test(c.href)) {
+      window.open(c.href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (c.go) {
+      var sec = document.getElementById(c.go.slice(1));
+      if (sec) sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    }
   }
 
   function openPal() {
@@ -736,6 +773,9 @@
     pal.hidden = false;
     pal.classList.add('is-open');
     if (palScrim) { palScrim.hidden = false; palScrim.classList.add('is-open'); }
+    if (palInput) palInput.value = '';
+    palFiltered = getAllPalCmds();
+    palIndex = 0;
     renderPal();
     if (palInput) palInput.focus();
   }
@@ -753,7 +793,10 @@
 
   if (palInput) palInput.addEventListener('input', function () {
     var q = palInput.value.toLowerCase().trim();
-    palFiltered = CMDS.filter(function (c) { return !q || c.t.toLowerCase().indexOf(q) >= 0; });
+    palFiltered = getAllPalCmds().filter(function (c) {
+      if (!q) return true;
+      return (c.searchText || (c.t + ' ' + c.sub).toLowerCase()).indexOf(q) >= 0;
+    });
     palIndex = 0;
     renderPal();
   });
@@ -1129,6 +1172,51 @@
   if (adminSaveBtn) adminSaveBtn.addEventListener('click', saveAdmin);
   var adminResetBtn = document.getElementById('admin-reset');
   if (adminResetBtn) adminResetBtn.addEventListener('click', resetAdmin);
+
+  var adminExportBtn = document.getElementById('admin-export');
+  if (adminExportBtn) adminExportBtn.addEventListener('click', function () {
+    var cfg = loadAdminConfig() || { cards: collectAdminCards() };
+    var blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'nodedeck-config.json';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    if (adminStatusEl) adminStatusEl.textContent = 'Exported nodedeck-config.json';
+  });
+
+  var adminImportBtn = document.getElementById('admin-import');
+  var adminImportFile = document.getElementById('admin-import-file');
+  if (adminImportBtn && adminImportFile) {
+    adminImportBtn.addEventListener('click', function () { adminImportFile.click(); });
+    adminImportFile.addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var parsed = JSON.parse(String(reader.result || ''));
+          if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.cards)) {
+            throw new Error('Expected a JSON object with a "cards" array');
+          }
+          var nextCfg = { cards: parsed.cards };
+          if (Array.isArray(parsed.repos)) nextCfg.repos = parsed.repos;
+          if (!saveAdminConfig(nextCfg)) throw new Error('Storage unavailable');
+          adminEdits = {};
+          applyAdminOverrides();
+          loadGitHubProjects();
+          renderAdminServices();
+          loadAdminRepos();
+          if (adminStatusEl) adminStatusEl.textContent = 'Imported ' + parsed.cards.length + ' services from ' + file.name;
+        } catch (err) {
+          if (adminStatusEl) adminStatusEl.textContent = 'Import failed: ' + (err.message || err);
+        }
+      };
+      reader.readAsText(file);
+    });
+  }
 
   /* Apply saved overrides on boot */
   applyAdminOverrides();
