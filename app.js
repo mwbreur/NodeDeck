@@ -37,6 +37,7 @@
       ' · ' + up + ' up' +
       (down ? ' · ' + down + ' down' : '') +
       (unreach ? ' · ' + unreach + ' unreachable' : '');
+    if (window.NodeDeckFavicon) window.NodeDeckFavicon.update(up, gridCards.length);
     if (headerStatusEl) {
       if (up === probed && probed > 0 && !down && !unreach) headerStatusEl.classList.add('is-all-up');
       else headerStatusEl.classList.remove('is-all-up');
@@ -395,6 +396,40 @@
 
   function probeAll() {
     gridCards.forEach(function (card, idx) { probeCard(card, idx); });
+    if (window.NodeDeckSparkline) setTimeout(drawSparklines, 40);
+  }
+
+  /* Static service cards ship without a sparkline holder; give each one an
+     idempotent .card-spark inside its .card-body so drawSparklines has a target. */
+  function ensureSparkHolders() {
+    var grid = document.getElementById('card-grid');
+    if (!grid) return;
+    var cards = grid.querySelectorAll('.card');
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      if (card.querySelector('.card-spark')) continue;
+      var holder = document.createElement('div');
+      holder.className = 'card-spark';
+      holder.setAttribute('aria-hidden', 'true');
+      var body = card.querySelector('.card-body');
+      if (body) body.appendChild(holder); else card.appendChild(holder);
+    }
+  }
+  function drawSparklines() {
+    if (!window.NodeDeckSparkline || !window.NodeDeckHistory) return;
+    ensureSparkHolders();
+   gridCards.forEach(function (card, idx) {
+      var holder = card.querySelector('.card-spark');
+      if (!holder) return;
+      var series = window.NodeDeckHistory.series('card-' + idx, 40);
+      var vals = [];
+      for (var i = 0; i < series.length; i++) {
+        if (series[i].latencyMs != null) vals.push(series[i].latencyMs);
+      }
+      var lastState = series.length ? series[series.length - 1].state : 'unknown';
+      var stroke = lastState === 'up' ? '#34d399' : (lastState === 'down' ? '#f87171' : '#a78bfa');
+      window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
+    });
   }
 
   function scheduleProbe() {
@@ -437,6 +472,104 @@
         navigator.clipboard.writeText(text).then(done, fallback);
       } else { fallback(); }
     });
+  });
+
+  /* ---------- W2: quick actions (digest, refresh-all) + deep links (#svc-<id>) ---------- */
+  function slugify(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'svc';
+  }
+  function assignCardIds() {
+    var used = Object.create(null);
+    gridCards.forEach(function (card) {
+      var name = ((card.querySelector('.card-name') || {}).textContent || '').trim();
+      var base = slugify(name);
+      var slug = base, n = 2;
+      while (used[slug]) { slug = base + '-' + n; n++; }
+      used[slug] = true;
+      card.id = 'svc-' + slug;
+      card.setAttribute('data-svc', slug);
+    });
+  }
+  assignCardIds();
+
+  function pulseCard(card) {
+    card.classList.add('is-pulse');
+    setTimeout(function () { card.classList.remove('is-pulse'); }, 2400);
+  }
+  function goToSvc(hash) {
+    var el = document.getElementById(String(hash).replace(/^#/, ''));
+    if (!el) return false;
+    el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    pulseCard(el);
+    return true;
+  }
+  function handleHash() {
+    if (/^#svc-/.test(location.hash)) goToSvc(location.hash);
+  }
+  window.addEventListener('hashchange', handleHash);
+
+  function copyText(text, btn, original, copied) {
+    function done() {
+      if (btn) {
+        btn.classList.add('is-copied');
+        var l = btn.querySelector('.qa-label');
+        if (l) l.textContent = copied;
+      }
+      setTimeout(function () {
+        if (btn) {
+          btn.classList.remove('is-copied');
+          var l = btn.querySelector('.qa-label');
+          if (l) l.textContent = original;
+        }
+      }, 1800);
+    }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else { fallback(); }
+  }
+
+  function buildDigest() {
+    var up = 0, down = 0, unreach = 0, unknown = 0;
+    var lines = [];
+    gridCards.forEach(function (card, idx) {
+      var name = ((card.querySelector('.card-name') || {}).textContent || '').trim() || 'service';
+      var ip = ((card.querySelector('.ip-chip') || {}).textContent || '').trim();
+      var dot = card.querySelector('.card-status');
+      var state = statusState['card-' + idx] || 'unknown';
+      if (state === 'up') up++;
+      else if (state === 'down') down++;
+      else if (state === 'unreach') unreach++;
+      else unknown++;
+      var detail = (dot && dot.getAttribute('title')) ? dot.getAttribute('title') : (STATE_LABEL[state] || state);
+      lines.push(name + (ip ? ' · ' + ip : '') + ' — ' + detail);
+    });
+    var head = 'NodeDeck status — ' + gridCards.length + ' services · ' + up + ' up' +
+      (down ? ' · ' + down + ' down' : '') +
+      (unreach ? ' · ' + unreach + ' unreachable' : '') +
+      (unknown ? ' · ' + unknown + ' unprobed' : '');
+    return head + '\n' + lines.join('\n');
+  }
+
+  var refreshBtn = document.getElementById('refresh-all');
+  if (refreshBtn) refreshBtn.addEventListener('click', function () {
+    probeAll();
+    refreshBtn.classList.add('is-busy');
+    setTimeout(function () { refreshBtn.classList.remove('is-busy'); }, 1500);
+  });
+
+  var digestBtn = document.getElementById('copy-digest');
+  if (digestBtn) digestBtn.addEventListener('click', function () {
+    copyText(buildDigest(), digestBtn, 'Digest', '✓ copied');
   });
 
   /* ---------- live header clock ---------- */
@@ -789,10 +922,11 @@
       var ip = ((card.querySelector('.ip-chip') || {}).textContent || '').trim();
       var host = card.getAttribute('data-host') || '';
       var href = card.getAttribute('href') || '';
+      var slug = card.getAttribute('data-svc') || slugify(name);
       return {
         t: name || href,
         sub: [ip, host].filter(Boolean).join(' · ') || 'service',
-        href: href,
+        go: '#svc-' + slug,
         searchText: [name, ip, host, ((card.querySelector('.card-desc') || {}).textContent || '')].join(' ').toLowerCase()
       };
     });
@@ -831,14 +965,16 @@
   function runPal(i) {
     var c = palFiltered[i];
     if (!c) return;
+    if (window.NodeDeckPalette) window.NodeDeckPalette.recents().add(c.t || c.label || '');
     closePal();
     if (c.href && /^https?:\/\//i.test(c.href)) {
       window.open(c.href, '_blank', 'noopener,noreferrer');
       return;
     }
     if (c.go) {
+      if (/^#svc-/.test(c.go)) { goToSvc(c.go); return; }
       var sec = document.getElementById(c.go.slice(1));
-      if (sec) sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      if (sec) sec.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
     }
   }
 
@@ -849,7 +985,16 @@
     pal.classList.add('is-open');
     if (palScrim) { palScrim.hidden = false; palScrim.classList.add('is-open'); }
     if (palInput) palInput.value = '';
-    palFiltered = getAllPalCmds();
+    var all = getAllPalCmds();
+    if (window.NodeDeckPalette) {
+      var rec = window.NodeDeckPalette.recents().list();
+      if (rec.length) {
+        var recItems = all.filter(function (c) { return rec.indexOf(c.t) >= 0; });
+        var rest = all.filter(function (c) { return rec.indexOf(c.t) < 0; });
+        all = recItems.concat(rest);
+      }
+    }
+    palFiltered = all;
     palIndex = 0;
     renderPal();
     if (palInput) palInput.focus();
@@ -868,10 +1013,12 @@
 
   if (palInput) palInput.addEventListener('input', function () {
     var q = palInput.value.toLowerCase().trim();
-    palFiltered = getAllPalCmds().filter(function (c) {
-      if (!q) return true;
-      return (c.searchText || (c.t + ' ' + c.sub).toLowerCase()).indexOf(q) >= 0;
-    });
+    palFiltered = window.NodeDeckPalette
+      ? window.NodeDeckPalette.fuzzy(q, getAllPalCmds())
+      : getAllPalCmds().filter(function (c) {
+          if (!q) return true;
+          return (c.searchText || (c.t + ' ' + c.sub).toLowerCase()).indexOf(q) >= 0;
+        });
     palIndex = 0;
     renderPal();
   });
@@ -951,7 +1098,7 @@
     meta.push('<span class="ext-arrow" aria-hidden="true">↗</span>');
     return '<a class="card" data-host="' + esc(c.host || 'all') + '" data-status="unknown" href="' + esc(safeUrl(c.url)) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(c.name || '') + ' — ' + esc(c.desc || '') + '">' +
       icon +
-      '<div class="card-body"><h3 class="card-name">' + esc(c.name || '') + '</h3><p class="card-desc">' + esc(c.desc || '') + '</p></div>' +
+      '<div class="card-body"><h3 class="card-name">' + esc(c.name || '') + '</h3><p class="card-desc">' + esc(c.desc || '') + '</p><div class="card-spark" aria-hidden="true"></div></div>' +
       '<div class="card-meta">' + meta.join('') + '</div></a>';
   }
 
@@ -960,6 +1107,7 @@
     var grid = document.getElementById('card-grid');
     if (!grid) return;
     gridCards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+    assignCardIds();
     Object.keys(statusState).forEach(function (k) { delete statusState[k]; });
     if (countEl) countEl.textContent = gridCards.length + (gridCards.length === 1 ? ' service' : ' services');
     if (heroCount) heroCount.textContent = gridCards.length;
@@ -1306,6 +1454,9 @@
 
   /* Apply saved overrides on boot */
   applyAdminOverrides();
+
+  /* Deep-link on load (after overrides may have re-rendered cards) */
+  handleHash();
 
   window.addEventListener('scroll', onScroll, { passive: true });
 })();

@@ -1,0 +1,47 @@
+/* ============================================================
+   NodeDeck // tokens.css — design tokens (single source of truth)
+   Mirrors style.css :root so adoption is drop-in. Loaded BEFORE
+   style.css, so style.css may still override any duplicate. The
+   additive scales below (spacing / shadow / motion) are new and
+   available for future consumption without touching the look.
+   ============================================================ */
+:root {
+    /* surfaces */
+    --bg: #07070a;
+    --bg-2: #0a0a10;
+    --panel: #0d0d13;
+    --panel-solid: #0d0d13;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.17);
+
+    /* accents */
+    --cyan: #a78bfa;
+    --cyan-bright: #c7b3fb;
+    --violet: #a78bfa;
+    --thread: #ff8a3d;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+
+    /* text */
+    --text: #ececf1;
+    --muted: #a2a2b2;
+    --faint: #7a7a88;
+
+    /* shape + type */
+    --radius: 16px;
+    --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    /* additive scales (not yet consumed — safe to adopt later) */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 6px 20px rgba(0, 0, 0, 0.5);
+    --motion-fast: 120ms;
+    --motion-med: 240ms;
+}

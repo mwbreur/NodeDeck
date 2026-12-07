@@ -10,7 +10,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=11">
+    <link rel="stylesheet" href="tokens.css?v=1">
+    <link rel="stylesheet" href="style.css?v=12">
     <link rel="icon" type="image/jpeg" href="icons/nodedeck-logo.jpg">
 </head>
 <body>
@@ -76,6 +77,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
                     <input id="search-input" type="text" placeholder="Search services, IPs…" aria-label="Search services" autocomplete="off" spellcheck="false">
                 </label>
+                <div class="quick-actions">
+                    <button class="qa-btn" id="refresh-all" type="button" aria-label="Re-probe all services" title="Re-probe all services now"><span class="qa-ico" aria-hidden="true">⟳</span><span class="qa-label">Refresh</span></button>
+                    <button class="qa-btn" id="copy-digest" type="button" aria-label="Copy status digest" title="Copy a status digest to the clipboard"><span class="qa-ico" aria-hidden="true">⧉</span><span class="qa-label">Digest</span></button>
+                </div>
             </div>
             <div class="card-grid reveal" id="card-grid">
         <a class="card" data-host="lan" data-status="unknown" href="http://pfsense.nodedeck.test" target="_blank" rel="noopener" aria-label="pfSense Firewall — Primary home gateway firewall managing network isolation, WAN tunnels and hardware DHCP pools.">
@@ -376,7 +381,10 @@
 
     <script src="probe.js?v=1"></script>
     <script src="history.js?v=1"></script>
-    <script src="app.js?v=17"></script>
+    <script src="sparkline.js?v=1"></script>
+    <script src="favicon.js?v=1"></script>
+    <script src="palette-upgrade.js?v=1"></script>
+    <script src="app.js?v=18"></script>
 
 </body>
 </html>
