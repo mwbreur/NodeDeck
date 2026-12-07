@@ -49,6 +49,8 @@
     if (!rootEl) return;
     var cards = rootEl.querySelectorAll(selector);
     Array.prototype.forEach.call(cards, function (card) {
+      if (card.dataset.tiltBound) return;
+      card.dataset.tiltBound = '1';
       var pending = null, rafId = 0;
       function applyTilt() {
         if (!pending) { rafId = 0; return; }
@@ -84,6 +86,20 @@
 
   /* ---------- GitHub projects: live API pull, offline fallback ---------- */
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function safeUrl(u) {
+    var s = String(u || '').trim();
+    if (!s || s === '#') return '#';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^(\/|\.\.?\/|#)/.test(s) && !/^\s*javascript:/i.test(s)) return s;
+    return '#';
+  }
+  function safeIconUrl(u) {
+    var s = String(u || '').trim();
+    if (!s) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (!s.includes('..') && !/^[a-z]+:/i.test(s)) return s;
+    return '';
+  }
   var GH_USER = 'mwbreur';
   var GH_FALLBACK = [
     { name: 'Limbo', lang: 'C++', desc: 'From-scratch C++20/CUDA inference engine for consumer hardware.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/Limbo' },
@@ -91,7 +107,7 @@
     { name: 'cnc-generals-html5', lang: 'JavaScript', desc: 'Command & Conquer: Generals — 3D RTS built with Three.js.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/cnc-generals-html5' },
     { name: 'network-scanner-ui', lang: 'TypeScript', desc: 'Desktop network scanner built with Tauri + React.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/network-scanner-ui' },
     { name: 'omnyssh-custom', lang: 'Rust', desc: 'Fast, open-source SSH client and server manager.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/omnyssh-custom' },
-    { name: 'homelab-topology-3d', lang: 'JavaScript', desc: 'Interactive cyber/glassmorphic 3D homelab network topology.', pushed: '2026-11', html_url: 'https://github.com/mwbreur/homelab-topology-3d' }
+    { name: 'NetPrism', lang: 'JavaScript', desc: 'Interactive cyber/glassmorphic 3D homelab network topology.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/NetPrism' }
   ];
   function renderRepos(repos) {
     var grid = document.getElementById('repo-grid');
@@ -196,7 +212,7 @@
       for (var i = 0; i < drops.length; i++) {
         var d = drops[i];
         var pxShift = d.depth ? PX * 1.6 : PX * .55;
-        pxShift = Math.min(24, Math.abs(pxShift));
+        pxShift = Math.max(-24, Math.min(24, pxShift));
         var dx = d.x + pxShift;
         var grad = ctx.createLinearGradient(0, d.y - d.len, 0, d.y);
         grad.addColorStop(0, 'rgba(' + d.hue + ', 0)');
@@ -293,17 +309,17 @@
   }
 
   /* ---------- per-card status dots ---------- */
-  gridCards.forEach(function (card) {
+  gridCards.forEach(function (card, idx) {
     var meta = card.querySelector('.card-meta');
-    if (!meta) return;
+    if (!meta || meta.querySelector('.card-status')) return;
     var dot = document.createElement('span');
     dot.className = 'card-status is-unknown';
     dot.setAttribute('title', 'Status not probed — no reachability data in this client');
     dot.setAttribute('aria-label', 'Status unknown');
-    statusState[card] = 'unknown';
-    updateServiceCount();
+    statusState['card-' + idx] = 'unknown';
     meta.insertBefore(dot, meta.firstChild);
   });
+  updateServiceCount();
 
   /* ---------- one-click copy buttons (curl commands) ---------- */
   Array.prototype.slice.call(document.querySelectorAll('.copy-btn')).forEach(function (btn) {
@@ -686,7 +702,7 @@
     palFiltered.forEach(function (c, i) {
       var li = document.createElement('li');
       li.className = 'pal-item' + (i === palIndex ? ' is-active' : '');
-      li.setAttribute('role', 'listbox-option');
+      li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', i === palIndex ? 'true' : 'false');
       var label = document.createElement('span');
       label.textContent = '› ' + c.t;
@@ -807,13 +823,14 @@
 
   /* Build one service card from data — mirrors the hardcoded markup in index.html */
   function renderCardHTML(c) {
-    var icon = c.icon
-      ? '<div class="card-icon"><img src="' + esc(c.icon) + '" alt="' + esc(c.name || '') + ' icon" loading="lazy"></div>'
+    var iconSrc = safeIconUrl(c.icon);
+    var icon = iconSrc
+      ? '<div class="card-icon"><img src="' + esc(iconSrc) + '" alt="' + esc(c.name || '') + ' icon" loading="lazy"></div>'
       : '<div class="card-icon"><span class="card-glyph" aria-hidden="true">◈</span></div>';
     var meta = [];
     if (c.ip) meta.push('<span class="ip-chip">' + esc(c.ip) + '</span>');
     meta.push('<span class="ext-arrow" aria-hidden="true">↗</span>');
-    return '<a class="card" data-host="' + esc(c.host || 'all') + '" data-status="unknown" href="' + esc(c.url || '#') + '" target="_blank" rel="noopener" aria-label="' + esc(c.name || '') + ' — ' + esc(c.desc || '') + '">' +
+    return '<a class="card" data-host="' + esc(c.host || 'all') + '" data-status="unknown" href="' + esc(safeUrl(c.url)) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(c.name || '') + ' — ' + esc(c.desc || '') + '">' +
       icon +
       '<div class="card-body"><h3 class="card-name">' + esc(c.name || '') + '</h3><p class="card-desc">' + esc(c.desc || '') + '</p></div>' +
       '<div class="card-meta">' + meta.join('') + '</div></a>';
@@ -823,30 +840,33 @@
   function refreshCards() {
     var grid = document.getElementById('card-grid');
     if (!grid) return;
-    var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+    gridCards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
     Object.keys(statusState).forEach(function (k) { delete statusState[k]; });
-    if (countEl) countEl.textContent = cards.length + (cards.length === 1 ? ' service' : ' services');
-    if (heroCount) heroCount.textContent = cards.length;
+    if (countEl) countEl.textContent = gridCards.length + (gridCards.length === 1 ? ' service' : ' services');
+    if (heroCount) heroCount.textContent = gridCards.length;
     var hostCounts = {};
-    cards.forEach(function (card) { var h = card.getAttribute('data-host') || 'all'; hostCounts[h] = (hostCounts[h] || 0) + 1; });
+    gridCards.forEach(function (card) { var h = card.getAttribute('data-host') || 'all'; hostCounts[h] = (hostCounts[h] || 0) + 1; });
     pills.forEach(function (pill) {
       var host = pill.getAttribute('data-filter') || 'all';
-      var n = host === 'all' ? cards.length : (hostCounts[host] || 0);
+      var n = host === 'all' ? gridCards.length : (hostCounts[host] || 0);
       var badge = pill.querySelector('.pill-count');
       if (badge) badge.textContent = n;
     });
     if (tiltEnabled) attachTilt(grid, '.card');
-    cards.forEach(function (card) {
+    gridCards.forEach(function (card, idx) {
       var meta = card.querySelector('.card-meta');
       if (!meta) return;
-      var dot = document.createElement('span');
-      dot.className = 'card-status is-unknown';
-      dot.setAttribute('title', 'Status not probed — no reachability data in this client');
-      dot.setAttribute('aria-label', 'Status unknown');
-      statusState[card] = 'unknown';
-      updateServiceCount();
-      meta.insertBefore(dot, meta.firstChild);
+      if (!meta.querySelector('.card-status')) {
+        var dot = document.createElement('span');
+        dot.className = 'card-status is-unknown';
+        dot.setAttribute('title', 'Status not probed — no reachability data in this client');
+        dot.setAttribute('aria-label', 'Status unknown');
+        meta.insertBefore(dot, meta.firstChild);
+      }
+      statusState['card-' + idx] = 'unknown';
     });
+    updateServiceCount();
+    applyFilters();
   }
 
   /* Apply the saved overrides: replace the hardcoded cards with the admin-defined set */
@@ -876,6 +896,7 @@
   var adminReposEl = document.getElementById('admin-repos');
   var adminStatusEl = document.getElementById('admin-status');
   var adminEdits = {};
+  var adminReposLoaded = false;
   /* Cached snapshot of the built-in cards so ids stay stable while editing */
   var domSnapshot = null;
 
@@ -883,7 +904,7 @@
      a snapshot of the built-in cards, so they are editable from the first open */
   function editableCards() {
     var cfg = loadAdminConfig();
-    if (cfg && Array.isArray(cfg.cards) && cfg.cards.length) return cfg.cards;
+    if (cfg && Array.isArray(cfg.cards)) return cfg.cards;
     if (!domSnapshot) domSnapshot = collectDomCards();
     return domSnapshot;
   }
@@ -908,7 +929,7 @@
   function renderAdminServices() {
     if (!adminCardsEl) return;
     var cfg0 = loadAdminConfig();
-    var saved = cfg0 && Array.isArray(cfg0.cards) && cfg0.cards.length;
+    var saved = cfg0 && Array.isArray(cfg0.cards);
     var cards = saved ? cfg0.cards : (domSnapshot || (domSnapshot = collectDomCards()));
     var html = saved
       ? ''
@@ -975,6 +996,7 @@
 
   function loadAdminRepos() {
     if (!adminReposEl) return;
+    adminReposLoaded = false;
     var cfg = loadAdminConfig();
     var chosen = (cfg && Array.isArray(cfg.repos)) ? cfg.repos : null;
     adminReposEl.innerHTML = '<p class="admin-note">Loading repositories…</p>';
@@ -990,6 +1012,7 @@
             '<span class="repo-name">' + esc(r.name) + '</span>' +
             '<span class="repo-lang">' + esc(r.language || r.lang || '') + '</span></label>';
         }).join('') || '<p class="admin-note">No repositories found.</p>';
+        adminReposLoaded = true;
       })
       .catch(function () {
         adminReposEl.innerHTML = GH_FALLBACK.map(function (r) {
@@ -997,6 +1020,7 @@
           return '<label class="admin-repo"><input type="checkbox" data-repo="' + esc(r.name) + '"' + (checked ? ' checked' : '') + '>' +
             '<span class="repo-name">' + esc(r.name) + '</span><span class="repo-lang">' + esc(r.lang || '') + '</span></label>';
         }).join('');
+        adminReposLoaded = true;
       });
   }
 
@@ -1025,15 +1049,20 @@
   }
 
   function saveAdmin() {
+    var prev = loadAdminConfig() || {};
     var cards = collectAdminCards();
-    var repos = Array.prototype.slice.call(adminReposEl.querySelectorAll('input[type=checkbox]:checked')).map(function (cb) { return cb.getAttribute('data-repo'); });
-    var cfg = { cards: cards, repos: repos };
+    var repos = adminReposLoaded
+      ? Array.prototype.slice.call(adminReposEl.querySelectorAll('input[type=checkbox]:checked')).map(function (cb) { return cb.getAttribute('data-repo'); })
+      : (Array.isArray(prev.repos) ? prev.repos : undefined);
+    var cfg = { cards: cards };
+    if (Array.isArray(repos)) cfg.repos = repos;
     if (!saveAdminConfig(cfg)) { adminStatusEl.textContent = 'Could not save — storage unavailable'; return; }
     adminEdits = {};
     applyAdminOverrides();
     loadGitHubProjects();
     renderAdminServices();
-    adminStatusEl.textContent = 'Saved · ' + cards.length + (cards.length === 1 ? ' service, ' : ' services, ') + repos.length + (repos.length === 1 ? ' repo' : ' repos');
+    var repoSummary = Array.isArray(repos) ? (', ' + repos.length + (repos.length === 1 ? ' repo' : ' repos')) : '';
+    adminStatusEl.textContent = 'Saved · ' + cards.length + (cards.length === 1 ? ' service' : ' services') + repoSummary;
   }
 
   function resetAdmin() {
