@@ -19,15 +19,28 @@
   var headerStatusEl = document.querySelector('.header-status');
   function updateServiceCount() {
     var keys = Object.keys(statusState);
-    var done = 0, up = 0, pending = false;
+    var probed = 0, up = 0, down = 0, unreach = 0, pending = false;
     keys.forEach(function (c) {
-      if (statusState[c] === 'checking') { pending = true; return; }
-      done++;
-      if (statusState[c] === 'up') up++;
+      var s = statusState[c];
+      if (s === 'checking') { pending = true; return; }
+      if (s === 'up') { probed++; up++; }
+      else if (s === 'down') { probed++; down++; }
+      else if (s === 'unreach') { probed++; unreach++; }
+      /* 'unknown' = never probed — not counted, so the header never claims "0 up" */
     });
-    if (pending || !countEl || done === 0) return;
-    countEl.textContent = done + (done === 1 ? ' service · ' : ' services · ') + up + ' up';
-    if (headerStatusEl && up === done && up > 0) headerStatusEl.classList.add('is-all-up');
+    if (pending || !countEl) return;
+    if (probed === 0) {
+      countEl.textContent = keys.length + (keys.length === 1 ? ' service' : ' services');
+      return;
+    }
+    countEl.textContent = keys.length + (keys.length === 1 ? ' service' : ' services') +
+      ' · ' + up + ' up' +
+      (down ? ' · ' + down + ' down' : '') +
+      (unreach ? ' · ' + unreach + ' unreachable' : '');
+    if (headerStatusEl) {
+      if (up === probed && probed > 0 && !down && !unreach) headerStatusEl.classList.add('is-all-up');
+      else headerStatusEl.classList.remove('is-all-up');
+    }
   }
 
   /* ---------- filter pill counts: always derived from the cards, never hardcoded ---------- */
@@ -328,6 +341,76 @@
   });
   updateServiceCount();
 
+  /* ---------- live probing (W1): real reachability, honest states ---------- */
+  var PROBE_FOCUSED_MS = 60000;   /* re-probe every 60s while the tab is focused */
+  var PROBE_HIDDEN_MS = 300000;   /* every 300s while hidden — be gentle on the LAN */
+  var probeTimer = null;
+
+  var STATE_LABEL = {
+    up: 'Reachable',
+    down: 'Down (error response)',
+    unreach: 'Unreachable from this browser',
+    unknown: 'Not probed',
+    checking: 'Checking…'
+  };
+
+  function agoText(ts) {
+    if (!ts) return '';
+    var s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (s < 60) return s + 's ago';
+    var m = Math.round(s / 60);
+    if (m < 60) return m + 'm ago';
+    return Math.round(m / 60) + 'h ago';
+  }
+
+  function applyDot(card, state, latencyMs, ts) {
+    var meta = card.querySelector('.card-meta');
+    var dot = meta && meta.querySelector('.card-status');
+    if (!dot) return;
+    dot.className = 'card-status is-' + (state === 'unreach' ? 'unreach' : state);
+    var label = STATE_LABEL[state] || STATE_LABEL.unknown;
+    var tip = label;
+    if (latencyMs != null) tip += ' · ' + latencyMs + ' ms';
+    if (ts) tip += ' · checked ' + agoText(ts);
+    dot.setAttribute('title', tip);
+    dot.setAttribute('aria-label', label);
+  }
+
+  function probeCard(card, idx) {
+    if (!window.NodeDeckProbe) return;
+    var id = 'card-' + idx;
+    var url = card.getAttribute('href') || '';
+    var meta = card.querySelector('.card-meta');
+    var dot = meta && meta.querySelector('.card-status');
+    if (dot) { dot.className = 'card-status is-checking'; dot.setAttribute('aria-label', 'Checking…'); }
+    statusState[id] = 'checking';
+    var t = parseInt(card.getAttribute('data-timeout'), 10);
+    window.NodeDeckProbe.probeOne({ id: id, url: url, timeout: (t > 0 ? t : undefined) }, function (res) {
+      statusState[id] = res.state;
+      applyDot(card, res.state, res.latencyMs, res.ts);
+      if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
+      updateServiceCount();
+    });
+  }
+
+  function probeAll() {
+    gridCards.forEach(function (card, idx) { probeCard(card, idx); });
+  }
+
+  function scheduleProbe() {
+    if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
+    if (!window.NodeDeckProbe) return;
+    probeTimer = setInterval(probeAll, document.hidden ? PROBE_HIDDEN_MS : PROBE_FOCUSED_MS);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) probeAll();
+    scheduleProbe();
+  });
+
+  probeAll();
+  scheduleProbe();
+
   /* ---------- one-click copy buttons (curl commands) ---------- */
   Array.prototype.slice.call(document.querySelectorAll('.copy-btn')).forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -370,6 +453,23 @@
     tick();
     setInterval(tick, 1000);
   })();
+
+  /* ---------- scroll-reveal animations (must run even if the topology SVG is absent) ---------- */
+  if (!reduceMotion && 'IntersectionObserver' in window) {
+    var revealElements = document.querySelectorAll('.reveal');
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+    revealElements.forEach(function (el) { observer.observe(el); });
+  } else {
+    var revealElements = document.querySelectorAll('.reveal');
+    revealElements.forEach(function (el) { el.classList.add('is-visible'); });
+  }
 
   /* ---------- live network topology ---------- */
   var svg = document.getElementById('topology-svg');
@@ -414,32 +514,7 @@
     })();
 
     
-  /* ---------- scroll-reveal animations ---------- */
-  if (!reduceMotion && 'IntersectionObserver' in window) {
-    var revealElements = document.querySelectorAll('.reveal');
-    
-    var observer = new IntersectionObserver(function(entries) {
-      entries.forEach(function(entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, {
-      threshold: 0.1,
-      rootMargin: '0px 0px -50px 0px'
-    });
-    
-    revealElements.forEach(function(el) {
-      observer.observe(el);
-    });
-  } else {
-    // Fallback: show everything immediately
-    var revealElements = document.querySelectorAll('.reveal');
-    revealElements.forEach(function(el) {
-      el.classList.add('is-visible');
-    });
-  }
+
 
       /* pfSense */
     drawNode(600, 118, 250, 58, 'icons/pfsense.svg', 'pfSense Firewall', '192.0.2.1 · Router / Gateway', true);
@@ -866,6 +941,7 @@
 
   /* Build one service card from data — mirrors the hardcoded markup in index.html */
   function renderCardHTML(c) {
+    if (!c || typeof c !== 'object') return ''; /* guard: a null/bad card must never brick the grid */
     var iconSrc = safeIconUrl(c.icon);
     var icon = iconSrc
       ? '<div class="card-icon"><img src="' + esc(iconSrc) + '" alt="' + esc(c.name || '') + ' icon" loading="lazy"></div>'
@@ -909,6 +985,7 @@
       statusState['card-' + idx] = 'unknown';
     });
     updateServiceCount();
+    probeAll();
     applyFilters();
   }
 
@@ -1011,12 +1088,16 @@
         if (!window.confirm('Remove this service from your portal?')) return;
         var cfg = loadAdminConfig();
         var removedName = '';
-        if (!cfg || !Array.isArray(cfg.cards)) cfg = { cards: editableCards().slice() };
-        cfg.cards = cfg.cards.filter(function (c, i) {
-          var cid = c.id || 'c' + i;
-          if (cid === id) { removedName = c.name || id; return false; }
-          return true;
+        /* Merge in-progress edits into the base so deleting one card does not revert edits on the others */
+        var base = (cfg && Array.isArray(cfg.cards)) ? cfg.cards : editableCards();
+        var merged = base.map(function (c, i) {
+          var cid = (c && c.id) || 'c' + i;
+          return Object.assign({}, c || {}, adminEdits[cid] || {}, { id: cid });
         });
+        cfg = { cards: merged.filter(function (c) {
+          if (c.id === id) { removedName = c.name || id; return false; }
+          return true;
+        }) };
         saveAdminConfig(cfg);
         delete adminEdits[id];
         applyAdminOverrides();
@@ -1201,7 +1282,12 @@
           if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.cards)) {
             throw new Error('Expected a JSON object with a "cards" array');
           }
-          var nextCfg = { cards: parsed.cards };
+          /* Validate each card is a non-null plain object — {cards:[null]} must not brick the page */
+          var validCards = parsed.cards.filter(function (c) {
+            return c && typeof c === 'object' && !Array.isArray(c);
+          });
+          var skipped = parsed.cards.length - validCards.length;
+          var nextCfg = { cards: validCards };
           if (Array.isArray(parsed.repos)) nextCfg.repos = parsed.repos;
           if (!saveAdminConfig(nextCfg)) throw new Error('Storage unavailable');
           adminEdits = {};
@@ -1209,7 +1295,7 @@
           loadGitHubProjects();
           renderAdminServices();
           loadAdminRepos();
-          if (adminStatusEl) adminStatusEl.textContent = 'Imported ' + parsed.cards.length + ' services from ' + file.name;
+          if (adminStatusEl) adminStatusEl.textContent = 'Imported ' + validCards.length + ' services from ' + file.name + (skipped ? ' (' + skipped + ' invalid skipped)' : '');
         } catch (err) {
           if (adminStatusEl) adminStatusEl.textContent = 'Import failed: ' + (err.message || err);
         }

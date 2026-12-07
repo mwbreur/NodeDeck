@@ -210,6 +210,8 @@ section { margin-top: 56px; }
 .card-status.is-up { background: var(--green); }
 .card-status.is-unknown { background: var(--amber); animation: pulse 2.4s ease-in-out infinite; }
 .card-status.is-checking { background: var(--violet); animation: pulse 1.1s ease-in-out infinite; }
+.card-status.is-down { background: var(--red); }
+.card-status.is-unreach { background: transparent; border: 1.5px solid var(--faint); box-sizing: border-box; }
 
 /* ---------- topology ---------- */
 .topology-frame { position: relative; border: 1px solid var(--border); border-radius: 20px; background: linear-gradient(160deg, rgba(16,16,22,0.9) 0%, #0b0b11 100%); overflow: hidden; padding: 8px; }
