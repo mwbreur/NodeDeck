@@ -90,7 +90,7 @@
     var s = String(u || '').trim();
     if (!s || s === '#') return '#';
     if (/^https?:\/\//i.test(s)) return s;
-    if (/^(\/|\.\.?\/|#)/.test(s) && !/^\s*javascript:/i.test(s)) return s;
+    if (/^(\/|\.\.?\/|#)/.test(s)) return s;
     return '#';
   }
   function safeIconUrl(u) {
@@ -106,7 +106,7 @@
     { name: 'Ariadne', lang: 'C++', desc: 'The pure C++ agent harness — context compression and offloading.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/Ariadne' },
     { name: 'cnc-generals-html5', lang: 'JavaScript', desc: 'Command & Conquer: Generals — 3D RTS built with Three.js.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/cnc-generals-html5' },
     { name: 'network-scanner-ui', lang: 'TypeScript', desc: 'Desktop network scanner built with Tauri + React.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/network-scanner-ui' },
-    { name: 'omnyssh-custom', lang: 'Rust', desc: 'Fast, open-source SSH client and server manager.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/omnyssh-custom' },
+    { name: 'ValkyrieSSH', lang: 'Rust', desc: 'Native Rust + Tauri SSH dashboard, terminal, SFTP manager & live NVIDIA GPU telemetry.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/ValkyrieSSH' },
     { name: 'NetPrism', lang: 'JavaScript', desc: 'Interactive cyber/glassmorphic 3D homelab network topology.', pushed: '2026-12', html_url: 'https://github.com/mwbreur/NetPrism' }
   ];
   function renderRepos(repos) {
