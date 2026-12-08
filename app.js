@@ -269,12 +269,16 @@
       bgRafId = requestAnimationFrame(step);
     }
 
-    window.addEventListener('pointermove', function (e) {
-      TX = (e.clientX / Math.max(W, 1) - .5) * 18;
-      TY = (e.clientY / Math.max(H, 1) - .5) * 10;
-      var sceneEl = window.__heroScene || (window.__heroScene = document.querySelector('.hero-scene'));
-      if (sceneEl) sceneEl.style.transform = 'rotateX(' + (-TY / 2.6).toFixed(2) + 'deg) rotateY(' + (TX / 1.8).toFixed(2) + 'deg)';
-    }, { passive: true });
+    /* W4 touch guard: parallax + hero-scene tilt only on fine pointers (desktop);
+       coarse pointers (touch) leave TX/TY at 0 so the backdrop stays static. */
+    if (window.matchMedia('(pointer: fine)').matches) {
+      window.addEventListener('pointermove', function (e) {
+        TX = (e.clientX / Math.max(W, 1) - .5) * 18;
+        TY = (e.clientY / Math.max(H, 1) - .5) * 10;
+        var sceneEl = window.__heroScene || (window.__heroScene = document.querySelector('.hero-scene'));
+        if (sceneEl) sceneEl.style.transform = 'rotateX(' + (-TY / 2.6).toFixed(2) + 'deg) rotateY(' + (TX / 1.8).toFixed(2) + 'deg)';
+      }, { passive: true });
+    }
     var DROP_COUNT = 62;
 
     resize(); initDrops();
