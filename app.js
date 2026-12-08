@@ -1480,9 +1480,14 @@
     });
     return services;
   }
-  function openKiosk() {
+  function closeKiosk() {
+    if (!kioskBoard) return;
+    try { kioskBoard.destroy(); } catch { /* ignore */ }
+    kioskBoard = null;
+  }
+  function toggleKiosk() {
     if (!window.NodeDeckKiosk) return;
-    if (kioskBoard) { try { kioskBoard.destroy(); } catch { /* ignore */ } kioskBoard = null; }
+    if (kioskBoard) { closeKiosk(); return; }
     kioskBoard = window.NodeDeckKiosk.mount(buildKioskServices(), { cycleMs: 4000 });
     kioskBoard.start();
   }
@@ -1490,7 +1495,10 @@
     if (!kioskBoard || !name) return;
     try { kioskBoard.update({ name: name, status: status }); } catch { /* ignore */ }
   }
-  if (kioskOpenBtn) kioskOpenBtn.addEventListener('click', openKiosk);
+  if (kioskOpenBtn) kioskOpenBtn.addEventListener('click', toggleKiosk);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && kioskBoard) closeKiosk();
+  });
 
   window.addEventListener('scroll', onScroll, { passive: true });
 })();
