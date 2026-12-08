@@ -34,8 +34,8 @@
     ctx.closePath();
   }
 
-  /* update(up, total) — up = number of services currently up. */
-  function update(up, total) {
+  /* update(up) — up = number of services currently up. */
+  function update(up) {
     try {
       if (!canvas) {
         canvas = document.createElement('canvas');
@@ -59,7 +59,7 @@
       var l = ensureLink();
       l.type = 'image/png';
       l.href = dataUrl;
-    } catch (e) { /* canvas blocked — degrade silently */ }
+    } catch { /* canvas blocked — degrade silently */ }
   }
 
   NS.update = update;

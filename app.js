@@ -37,7 +37,7 @@
       ' · ' + up + ' up' +
       (down ? ' · ' + down + ' down' : '') +
       (unreach ? ' · ' + unreach + ' unreachable' : '');
-    if (window.NodeDeckFavicon) window.NodeDeckFavicon.update(up, gridCards.length);
+    if (window.NodeDeckFavicon) window.NodeDeckFavicon.update(up);
     if (headerStatusEl) {
       if (up === probed && probed > 0 && !down && !unreach) headerStatusEl.classList.add('is-all-up');
       else headerStatusEl.classList.remove('is-all-up');
@@ -188,7 +188,7 @@
       drops = [];
       var farCount = Math.floor(DROP_COUNT * 0.55);
       for (var i = 0; i < farCount; i++) drops.push(makeDrop(true, 0));
-      for (var i = 0; i < DROP_COUNT - farCount; i++) drops.push(makeDrop(true, 1));
+      for (var j = 0; j < DROP_COUNT - farCount; j++) drops.push(makeDrop(true, 1));
     }
 
     function drawFrame() {
@@ -222,8 +222,8 @@
           ctx.fill();
         }
       }
-      for (var i = 0; i < drops.length; i++) {
-        var d = drops[i];
+      for (var j = 0; j < drops.length; j++) {
+        var d = drops[j];
         var pxShift = d.depth ? PX * 1.6 : PX * .55;
         pxShift = Math.max(-24, Math.min(24, pxShift));
         var dx = d.x + pxShift;
@@ -471,7 +471,7 @@
         ta.style.position = 'fixed'; ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
-        try { document.execCommand('copy'); done(); } catch (e) {}
+        try { document.execCommand('copy'); done(); } catch { /* ignore */ }
         document.body.removeChild(ta);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -536,7 +536,7 @@
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) {}
+      try { document.execCommand('copy'); done(); } catch { /* ignore */ }
       document.body.removeChild(ta);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -606,8 +606,8 @@
     }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
     revealElements.forEach(function (el) { observer.observe(el); });
   } else {
-    var revealElements = document.querySelectorAll('.reveal');
-    revealElements.forEach(function (el) { el.classList.add('is-visible'); });
+    var revealList = document.querySelectorAll('.reveal');
+    revealList.forEach(function (el) { el.classList.add('is-visible'); });
   }
 
   /* ---------- live network topology ---------- */
@@ -894,7 +894,7 @@
     if (!hudLatEl) return;
     var t0 = performance.now();
     fetch('./?ping=' + Date.now(), { method: 'GET', cache: 'no-store' })
-      .then(function (r) {
+      .then(function () {
         var ms = Math.max(1, Math.round(performance.now() - t0));
         hudLatEl.textContent = ms + ' ms';
         if (hudPipEl) hudPipEl.classList.add('hud-pip-ok');
@@ -905,7 +905,7 @@
       });
   }
 
-  var hudInt = setInterval(function () { tickHud(); ping(); }, 5000);
+  setInterval(function () { tickHud(); ping(); }, 5000);
   ping();
   tickHud();
 
@@ -1086,10 +1086,10 @@
   var ADMIN_KEY = 'nodedeck-admin-v1';
 
   function loadAdminConfig() {
-    try { return JSON.parse(localStorage.getItem(ADMIN_KEY)) || null; } catch (e) { return null; }
+    try { return JSON.parse(localStorage.getItem(ADMIN_KEY)) || null; } catch { return null; }
   }
   function saveAdminConfig(cfg) {
-    try { localStorage.setItem(ADMIN_KEY, JSON.stringify(cfg)); return true; } catch (e) { return false; }
+    try { localStorage.setItem(ADMIN_KEY, JSON.stringify(cfg)); return true; } catch { return false; }
   }
 
   /* Build one service card from data — mirrors the hardcoded markup in index.html */
@@ -1345,7 +1345,7 @@
 
   function resetAdmin() {
     if (!window.confirm('Reset services and repo choices to the defaults? This clears your saved changes.')) return;
-    try { localStorage.removeItem(ADMIN_KEY); } catch (e) {}
+    try { localStorage.removeItem(ADMIN_KEY); } catch { /* ignore */ }
     adminEdits = {};
     var grid = document.getElementById('card-grid');
     if (grid) {
@@ -1482,13 +1482,13 @@
   }
   function openKiosk() {
     if (!window.NodeDeckKiosk) return;
-    if (kioskBoard) { try { kioskBoard.destroy(); } catch (e) {} kioskBoard = null; }
+    if (kioskBoard) { try { kioskBoard.destroy(); } catch { /* ignore */ } kioskBoard = null; }
     kioskBoard = window.NodeDeckKiosk.mount(buildKioskServices(), { cycleMs: 4000 });
     kioskBoard.start();
   }
   function syncKiosk(name, status) {
     if (!kioskBoard || !name) return;
-    try { kioskBoard.update({ name: name, status: status }); } catch (e) {}
+    try { kioskBoard.update({ name: name, status: status }); } catch { /* ignore */ }
   }
   if (kioskOpenBtn) kioskOpenBtn.addEventListener('click', openKiosk);
 

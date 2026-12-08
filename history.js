@@ -15,16 +15,16 @@
     try {
       var raw = localStorage.getItem(KEY);
       var arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr : [];
-    } catch (e) {
-      return [];
+     return Array.isArray(arr) ? arr : [];
+    } catch {
+     return [];
     }
   }
 
   function save(arr) {
     try {
       localStorage.setItem(KEY, JSON.stringify(arr.slice(-MAX)));
-    } catch (e) {
+    } catch {
       /* storage full or blocked (private mode) — degrade silently */
     }
   }
@@ -55,7 +55,7 @@
   }
 
   function clear() {
-    try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
   }
 
   NS.record = record;

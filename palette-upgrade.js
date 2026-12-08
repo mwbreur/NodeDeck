@@ -17,10 +17,10 @@
       var raw = localStorage.getItem(REC_KEY);
       var a = raw ? JSON.parse(raw) : [];
       return Array.isArray(a) ? a : [];
-    } catch (e) { return []; }
+    } catch { return []; }
   }
   function saveRecents(a) {
-    try { localStorage.setItem(REC_KEY, JSON.stringify(a.slice(0, MAX_RECENTS))); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(REC_KEY, JSON.stringify(a.slice(0, MAX_RECENTS))); } catch { /* ignore */ }
   }
 
   /* score(q, text): subsequence match with contiguous + word-start bonuses.

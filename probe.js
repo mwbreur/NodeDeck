@@ -72,8 +72,8 @@
         .catch(function (err) {
           finish(classifyFailure(url, err), Math.round(perfNow() - start));
         });
-    } catch (e) {
-      finish('unreach', null);
+    } catch {
+     finish('unreach', null);
     }
   }
 
