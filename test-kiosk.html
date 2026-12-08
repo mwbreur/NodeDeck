@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NodeDeckKiosk — test harness</title>
+<!--
+  Test harness for kiosk.js. Open this file directly in a browser (file://
+  works, no server needed). It mounts a 6-service board, then scripted
+  update() calls flip statuses live so you can watch tiles refresh, flash
+  and re-focus. Runtime errors are captured into window.__ndkErrors and
+  logged to the console. The board instance is exposed as window.__ndkBoard
+  for manual poking (e.g. __ndkBoard.update({ name: 'New Service', status: 'offline' })).
+-->
+<script>
+  /* Register the error trap BEFORE kiosk.js loads. */
+  window.__ndkErrors = [];
+  window.addEventListener('error', function (e) {
+    window.__ndkErrors.push(String((e && e.message) || e));
+    if (window.console) { console.error('[harness] runtime error:', e && e.message); }
+  });
+</script>
+<script src="kiosk.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  function boot() {
+    if (!window.NodeDeckKiosk) {
+      if (window.console) { console.error('[harness] window.NodeDeckKiosk missing — kiosk.js failed to load'); }
+      return;
+    }
+
+    var services = [
+      { name: 'API Gateway',   status: 'online'      },
+      { name: 'Auth Service',  status: 'online'      },
+      { name: 'Postgres',      status: 'degraded'    },
+      { name: 'Redis Cache',   status: 'online'      },
+      { name: 'Worker Pool',   status: 'offline'     },
+      { name: 'Metrics Agent', status: 'maintenance' }
+    ];
+
+    var board = window.NodeDeckKiosk.create({ services: services, cycleMs: 2500 });
+
+    /* Scripted live updates: each step calls the public update() API. */
+    var script = [
+      { at: 4000,  name: 'Postgres',      status: 'online'      },
+      { at: 7000,  name: 'Worker Pool',   status: 'online'      },
+      { at: 11000, name: 'Redis Cache',   status: 'offline'     },
+      { at: 15000, name: 'Auth Service',  status: 'degraded'    },
+      { at: 19000, name: 'Postgres',      status: 'degraded'    },
+      { at: 23000, name: 'Metrics Agent', status: 'unknown'     },
+      { at: 27000, name: 'Edge Proxy',    status: 'online' } /* also exercises add-via-update */
+    ];
+
+    script.forEach(function (step) {
+      setTimeout(function () {
+        var ok = board.update({ name: step.name, status: step.status });
+        if (window.console) {
+          console.log('[harness] update(' + step.name + ' -> ' + step.status + ') ' + (ok ? 'ok' : 'FAILED'));
+        }
+      }, step.at);
+    });
+
+    window.__ndkBoard = board;
+    if (window.console) {
+      console.log('[harness] NodeDeckKiosk v' + window.NodeDeckKiosk.version +
+                  ' mounted with ' + services.length + ' services');
+    }
+  }
+
+  /* This script runs in <head>, before <body> is parsed, so document.body is
+     null and the board would have no container to mount into. Defer the mount
+     until the DOM is ready. (The shipped app mounts on button click, when
+     document.body already exists, so kiosk.js itself needs no change.) */
+  if (document.body) { boot(); }
+  else { document.addEventListener('DOMContentLoaded', boot); }
+}());
+</script>
+</head>
+<body>
+<!-- The board mounts itself full-screen (position:fixed) onto document.body. -->
+</body>
+</html>

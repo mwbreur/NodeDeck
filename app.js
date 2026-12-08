@@ -393,9 +393,11 @@
     window.NodeDeckProbe.probeOne({ id: id, url: url, timeout: (t > 0 ? t : undefined) }, function (res) {
       statusState[id] = res.state;
       applyDot(card, res.state, res.latencyMs, res.ts);
-      if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
-      updateServiceCount();
-    });
+     if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
+     updateServiceCount();
+      var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
+      syncKiosk(kioskName, kioskStatusFor(res.state));
+   });
   }
 
   function probeAll() {
@@ -1461,6 +1463,34 @@
 
   /* Deep-link on load (after overrides may have re-rendered cards) */
   handleHash();
+  /* ---------- kiosk service board ---------- */
+  var kioskBoard = null;
+  var kioskOpenBtn = document.getElementById('kiosk-open');
+  function kioskStatusFor(state) {
+    if (state === 'up') return 'online';
+    if (state === 'down') return 'offline';
+    if (state === 'unreach') return 'offline';
+    return 'unknown';
+  }
+  function buildKioskServices() {
+    var services = [];
+    gridCards.forEach(function (card, idx) {
+      var name = ((card.querySelector('.card-name') || {}).textContent || '').trim() || 'service';
+      services.push({ name: name, status: kioskStatusFor(statusState['card-' + idx] || 'unknown') });
+    });
+    return services;
+  }
+  function openKiosk() {
+    if (!window.NodeDeckKiosk) return;
+    if (kioskBoard) { try { kioskBoard.destroy(); } catch (e) {} kioskBoard = null; }
+    kioskBoard = window.NodeDeckKiosk.mount(buildKioskServices(), { cycleMs: 4000 });
+    kioskBoard.start();
+  }
+  function syncKiosk(name, status) {
+    if (!kioskBoard || !name) return;
+    try { kioskBoard.update({ name: name, status: status }); } catch (e) {}
+  }
+  if (kioskOpenBtn) kioskOpenBtn.addEventListener('click', openKiosk);
 
   window.addEventListener('scroll', onScroll, { passive: true });
 })();
