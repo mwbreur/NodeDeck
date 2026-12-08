@@ -22,10 +22,24 @@
   }
 
   function save(arr) {
+    /* Keep a useful window for every service, not just the last 300 probes
+       across the entire dashboard. A busy lab must not evict quiet services. */
+    var counts = Object.create(null);
+    var kept = [];
+    for (var i = arr.length - 1; i >= 0; i--) {
+      var id = arr[i] && arr[i].id;
+      if (!id) continue;
+      counts[id] = counts[id] || 0;
+      if (counts[id] < MAX) {
+        kept.push(arr[i]);
+        counts[id]++;
+      }
+    }
+    kept.reverse();
     try {
-      localStorage.setItem(KEY, JSON.stringify(arr.slice(-MAX)));
+      localStorage.setItem(KEY, JSON.stringify(kept));
     } catch {
-      /* storage full or blocked (private mode) — degrade silently */
+      /* storage full or blocked — degrade silently */
     }
   }
 
