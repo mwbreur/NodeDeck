@@ -405,22 +405,6 @@
     gridCards.forEach(function (card, idx) { probeCard(card, idx); });
   }
 
-  /* Static service cards ship without a sparkline holder; give each one an
-     idempotent .card-spark inside its .card-body so drawSparklines has a target. */
-  function ensureSparkHolders() {
-    var grid = document.getElementById('card-grid');
-    if (!grid) return;
-    var cards = grid.querySelectorAll('.card');
-    for (var i = 0; i < cards.length; i++) {
-      var card = cards[i];
-      if (card.querySelector('.card-spark')) continue;
-      var holder = document.createElement('div');
-      holder.className = 'card-spark';
-      holder.setAttribute('aria-hidden', 'true');
-      var body = card.querySelector('.card-body');
-      if (body) body.appendChild(holder); else card.appendChild(holder);
-    }
-  }
   function drawCardSparkline(card, idx) {
     if (!window.NodeDeckSparkline || !window.NodeDeckHistory || !card) return;
     var holder = card.querySelector('.card-spark');
@@ -439,11 +423,6 @@
     var lastState = series.length ? series[series.length - 1].state : 'unknown';
     var stroke = lastState === 'up' ? '#34d399' : (lastState === 'down' ? '#f87171' : '#a78bfa');
     window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
-  }
-  function drawSparklines() {
-    if (!window.NodeDeckSparkline || !window.NodeDeckHistory) return;
-    ensureSparkHolders();
-    gridCards.forEach(function (card, idx) { drawCardSparkline(card, idx); });
   }
   function scheduleProbe() {
     if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
