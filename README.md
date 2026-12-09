@@ -61,3 +61,18 @@ There is no build system. After changing `app.js`, bump the cache-buster in
 
 - `main` — the current NodeDeck redesign with the admin panel.
 - `legacy` — the pre-redesign portal, kept for reference.
+
+## Docker deployment (bootstrap)
+
+NodeDeck also has an initial self-hosted runtime: a Docker container serves the dashboard and runs server-side HTTP(S) probes while the browser is closed.
+
+```sh
+cp config/services.example.json config/services.json
+docker compose up -d --build
+docker compose ps
+docker compose logs -f nodedeck
+```
+
+Open <http://127.0.0.1:8097>. The Compose file publishes only on localhost by default; place it behind a trusted reverse proxy for remote access.
+
+See [Docker setup](docs/DOCKER_SETUP.md) for configuration, the read-only API, persistence and security limitations. This is a bootstrap foundation, not yet the complete authenticated control plane.
