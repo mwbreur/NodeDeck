@@ -5,7 +5,9 @@
   "description": "NodeDeck — self-hosted control plane & dashboard for the homelab",
   "scripts": {
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "node server/index.js",
+    "start:dev": "node --watch server/index.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
