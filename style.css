@@ -532,3 +532,68 @@ section { margin-top: 56px; }
 .card-spark { margin-top: 10px; line-height: 0; }
 .card-spark .sparkline { display: block; width: 100%; height: 30px; opacity: 0.92; }
 @media (prefers-reduced-motion: reduce) { .card-spark .sparkline { opacity: 0.85; } }
+
+/* NodeDeck // issue #8 — boards, layout editor, widgets
+   ============================================================ */
+.board-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.board-bar-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint, var(--muted)); }
+.board-chip {
+    font: inherit; font-size: 12px; padding: 6px 14px; border-radius: 999px; cursor: pointer;
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    transition: border-color .2s ease, color .2s ease;
+}
+.board-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.board-chip.is-active {
+    border-color: rgba(167, 139, 250, 0.55); color: var(--text);
+    background: rgba(167, 139, 250, 0.12);
+}
+/* Widgets reuse .card visual language but are not links and carry no .card
+   class, so they stay out of service counts, probes and the kiosk board. */
+.board-widget {
+    position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px;
+    border-radius: var(--radius); border: 1px solid var(--border);
+    background: linear-gradient(140deg, rgba(16,16,22,0.94), rgba(11,11,17,0.94));
+    color: inherit; overflow: hidden;
+}
+.widget-clock .card-name { font-family: var(--font-mono); font-size: 22px; letter-spacing: 0.02em; }
+.widget-summary .card-desc { font-family: var(--font-mono); font-size: 12px; }
+/* Layout editor (admin → Boards) */
+.admin-btn.sm { font-size: 12px; padding: 5px 10px; border-radius: 8px; }
+.admin-btn.danger { border-color: rgba(248, 113, 113, 0.45); color: #f87171; }
+.admin-btn:disabled { opacity: 0.45; cursor: default; }
+.board-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.board-row {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.02);
+}
+.board-row.is-active { border-color: rgba(167, 139, 250, 0.5); }
+.board-row-name { font-weight: 600; font-size: 13px; }
+.board-badge {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px;
+}
+.board-row .spacer { flex: 1; }
+.board-new { display: flex; gap: 8px; margin-bottom: 16px; }
+.board-new input {
+    flex: 1; font: inherit; font-size: 13px; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text);
+}
+.board-subhead { font-size: 13px; margin: 0 0 10px; color: var(--muted); }
+.board-items { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.board-item {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+    border: 1px solid var(--border); border-radius: 9px; background: rgba(255,255,255,0.02);
+    cursor: grab;
+}
+.board-item.is-dragging { opacity: 0.5; }
+.board-item.is-over { border-color: rgba(167, 139, 250, 0.6); }
+.board-drag { color: var(--faint, var(--muted)); font-size: 14px; }
+.board-item-label { flex: 1; font-size: 13px; }
+.board-kind { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint, var(--muted)); }
+.board-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+.board-add select {
+    font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 9px;
+    border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text);
+}
+.board-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.board-actions .spacer { flex: 1; }

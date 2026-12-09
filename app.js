@@ -1143,17 +1143,36 @@
     probeAll();
     applyFilters();
   }
-
-  /* Apply the saved overrides: replace the hardcoded cards with the admin-defined set */
   function applyAdminOverrides() {
     var cfg = loadAdminConfig();
+    /* Apply the saved overrides: replace the hardcoded cards with the
+       admin-defined set, ordered by the active board (#8). */
+    if ((!cfg || !Array.isArray(cfg.cards)) && window.NodeDeckBoards) {
+      /* Boards need stable card ids: materialise the built-in cards once so
+         existing installations migrate without losing configured services. */
+      var snapshot = domSnapshot || (domSnapshot = collectDomCards());
+      if (snapshot.length) {
+        saveAdminConfig({ cards: snapshot });
+        cfg = loadAdminConfig();
+      }
+    }
     if (!cfg || !Array.isArray(cfg.cards)) return;
     var grid = document.getElementById('card-grid');
     if (!grid) return;
     domSnapshot = null; /* grid content changed — any DOM snapshot is stale */
-    grid.innerHTML = cfg.cards.length
-      ? cfg.cards.map(renderCardHTML).join('')
-      : '<p class="admin-empty">No services yet — add one in the Admin panel.</p>';
+    var html;
+    if (window.NodeDeckBoards && window.NodeDeckBoards.renderBoard) {
+      html = window.NodeDeckBoards.renderBoard(cfg.cards, renderCardHTML);
+    } else {
+      html = cfg.cards.length
+        ? cfg.cards.map(renderCardHTML).join('')
+        : '<p class="admin-empty">No services yet — add one in the Admin panel.</p>';
+    }
+    grid.innerHTML = html;
+    if (window.NodeDeckBoards) {
+      window.NodeDeckBoards.renderBoardBar();
+      window.NodeDeckBoards.startWidgets();
+    }
     refreshCards();
   }
 
@@ -1347,6 +1366,7 @@
   function resetAdmin() {
     if (!window.confirm('Reset services and repo choices to the defaults? This clears your saved changes.')) return;
     try { localStorage.removeItem(ADMIN_KEY); } catch { /* ignore */ }
+    if (window.NodeDeckBoards && window.NodeDeckBoards.reset) window.NodeDeckBoards.reset();
     adminEdits = {};
     var grid = document.getElementById('card-grid');
     if (grid) {
@@ -1373,6 +1393,8 @@
       if (themePanel) themePanel.hidden = which !== 'theme';
       var alertsPanel = document.getElementById('admin-panel-alerts');
       if (alertsPanel) alertsPanel.hidden = which !== 'alerts';
+      var boardsPanel = document.getElementById('admin-panel-boards');
+      if (boardsPanel) boardsPanel.hidden = which !== 'boards';
     });
   });
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
@@ -1380,6 +1402,13 @@
   }
   if (window.NodeDeckNotify && window.NodeDeckNotify.buildSettings) {
     window.NodeDeckNotify.buildSettings(document.getElementById('admin-panel-alerts'));
+  }
+  if (window.NodeDeckBoards) {
+    window.NodeDeckBoards.getCards = editableCards;
+    window.NodeDeckBoards.onAfterRender = function () { applyAdminOverrides(); };
+    if (window.NodeDeckBoards.buildStudio) {
+      window.NodeDeckBoards.buildStudio(document.getElementById('admin-panel-boards'));
+    }
   }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {

@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="tokens.css?v=1">
-    <link rel="stylesheet" href="style.css?v=12">
+    <link rel="stylesheet" href="style.css?v=13">
     <link rel="icon" type="image/jpeg" href="icons/nodedeck-logo.jpg">
     <link rel="manifest" href="manifest.webmanifest">
 </head>
@@ -85,6 +85,7 @@
                     <button class="qa-btn" id="copy-digest" type="button" aria-label="Copy status digest" title="Copy a status digest to the clipboard"><span class="qa-ico" aria-hidden="true">⧉</span><span class="qa-label">Digest</span></button>
                 </div>
             </div>
+            <div class="board-bar" id="board-bar" role="group" aria-label="Dashboard boards" hidden></div>
             <div class="card-grid reveal" id="card-grid">
         <a class="card" data-host="lan" data-status="unknown" href="http://pfsense.nodedeck.test" target="_blank" rel="noopener" aria-label="pfSense Firewall — Primary home gateway firewall managing network isolation, WAN tunnels and hardware DHCP pools.">
             <div class="card-icon"><img src="icons/pfsense.svg" alt="pfSense Firewall icon" loading="lazy"></div>
@@ -337,6 +338,7 @@
             <button class="admin-tab" data-tab="repos" type="button" role="tab">GitHub Repos</button>
             <button class="admin-tab" data-tab="theme" type="button" role="tab">Theme</button>
             <button class="admin-tab" data-tab="alerts" type="button" role="tab">Alerts</button>
+            <button class="admin-tab" data-tab="boards" type="button" role="tab">Boards</button>
         </nav>
         <div class="admin-body">
             <p class="admin-note" style="margin:0 0 14px">🔒 <strong>No password needed — and nothing to steal.</strong> This panel edits only your own copy of the page: changes live in this browser's local storage, are never sent to a server, and no other visitor is affected. “Reset to defaults” brings the originals back.</p>
@@ -360,6 +362,7 @@
             </div>
             <div class="admin-panel" id="admin-panel-theme" role="tabpanel" hidden></div>
             <div class="admin-panel" id="admin-panel-alerts" role="tabpanel" hidden></div>
+            <div class="admin-panel" id="admin-panel-boards" role="tabpanel" hidden></div>
         </div>
         <footer class="admin-foot">
             <span class="admin-note" id="admin-status"></span>
@@ -396,7 +399,8 @@
     <script src="reports.js?v=1"></script>
     <script src="theme.js?v=1"></script>
     <script src="notify.js?v=1"></script>
-   <script src="app.js?v=22"></script>
+    <script src="boards.js?v=1"></script>
+   <script src="app.js?v=23"></script>
 
 </body>
 </html>
