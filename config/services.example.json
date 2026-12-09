@@ -1,0 +1,14 @@
+[
+  {
+    "id": "router",
+    "name": "Router",
+    "url": "http://192.168.1.1/",
+    "intervalMs": 60000
+  },
+  {
+    "id": "nas",
+    "name": "NAS",
+    "url": "http://192.168.1.20/",
+    "intervalMs": 60000
+  }
+]
