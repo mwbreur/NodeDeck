@@ -18,10 +18,10 @@
   var statusState = Object.create(null);
   var headerStatusEl = document.querySelector('.header-status');
   function updateServiceCount() {
-    var keys = Object.keys(statusState);
+    var total = gridCards.length;
     var probed = 0, up = 0, down = 0, unreach = 0, pending = false;
-    keys.forEach(function (c) {
-      var s = statusState[c];
+    gridCards.forEach(function (card, idx) {
+      var s = statusState[cardKey(card, idx)] || 'unknown';
       if (s === 'checking') { pending = true; return; }
       if (s === 'up') { probed++; up++; }
       else if (s === 'down') { probed++; down++; }
@@ -30,10 +30,10 @@
     });
     if (pending || !countEl) return;
     if (probed === 0) {
-      countEl.textContent = keys.length + (keys.length === 1 ? ' service' : ' services');
+      countEl.textContent = total + (total === 1 ? ' service' : ' services');
       return;
     }
-    countEl.textContent = keys.length + (keys.length === 1 ? ' service' : ' services') +
+    countEl.textContent = total + (total === 1 ? ' service' : ' services') +
       ' · ' + up + ' up' +
       (down ? ' · ' + down + ' down' : '') +
       (unreach ? ' · ' + unreach + ' unreachable' : '');
@@ -334,6 +334,7 @@
   }
 
   /* ---------- per-card status dots ---------- */
+  assignCardIds();
   gridCards.forEach(function (card, idx) {
     var meta = card.querySelector('.card-meta');
     if (!meta || meta.querySelector('.card-status')) return;
@@ -341,7 +342,7 @@
     dot.className = 'card-status is-unknown';
     dot.setAttribute('title', 'Status not probed — no reachability data in this client');
     dot.setAttribute('aria-label', 'Status unknown');
-    statusState['card-' + idx] = 'unknown';
+    statusState[cardKey(card, idx)] = 'unknown';
     meta.insertBefore(dot, meta.firstChild);
   });
   updateServiceCount();
@@ -546,7 +547,7 @@
       var name = ((card.querySelector('.card-name') || {}).textContent || '').trim() || 'service';
       var ip = ((card.querySelector('.ip-chip') || {}).textContent || '').trim();
       var dot = card.querySelector('.card-status');
-      var state = statusState['card-' + idx] || 'unknown';
+      var state = statusState[cardKey(card, idx)] || 'unknown';
       if (state === 'up') up++;
       else if (state === 'down') down++;
       else if (state === 'unreach') unreach++;
@@ -1136,7 +1137,7 @@
         dot.setAttribute('aria-label', 'Status unknown');
         meta.insertBefore(dot, meta.firstChild);
       }
-      statusState['card-' + idx] = 'unknown';
+      statusState[cardKey(card, idx)] = 'unknown';
     });
     updateServiceCount();
     probeAll();
@@ -1486,7 +1487,7 @@
     var services = [];
     gridCards.forEach(function (card, idx) {
       var name = ((card.querySelector('.card-name') || {}).textContent || '').trim() || 'service';
-      services.push({ name: name, status: kioskStatusFor(statusState['card-' + idx] || 'unknown') });
+      services.push({ name: name, status: kioskStatusFor(statusState[cardKey(card, idx)] || 'unknown') });
     });
     return services;
   }

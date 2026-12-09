@@ -3,6 +3,7 @@ admin panel opens/closes, palette hide-race fixed, service worker registers.
 Serves the repo on a port. Every non-local request is intercepted and stubbed,
 so service probes and GitHub API calls are deterministic — no live homelab,
 no external services, no API tokens needed (issue #11 constraint)."""
+import re
 import subprocess, time, sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -31,7 +32,14 @@ try:
         page.wait_for_timeout(2500)
 
         cards = page.locator('.card').count()
+        services = page.locator('#card-grid .card').count()
         alerts_btn = page.locator('#alerts-open').count()
+        # Header service count must equal the number of cards (regression: the
+        # header once showed "28 services" for 14 cards because statusState was
+        # seeded and probed under two different key schemes).
+        service_count_text = page.eval_on_selector('#service-count', 'el => el.textContent')
+        m = re.match(r'\s*(\d+)', service_count_text)
+        header_total = int(m.group(1)) if m else -1
 
         # Admin panel: opens on click, closes on Escape (issue #11: admin open/close).
         # Run BEFORE the palette race: an open palette leaves #pal-scrim covering
@@ -61,6 +69,7 @@ try:
             sw = f'err:{e}'
 
         ok = (cards > 0 and alerts_btn == 1
+              and header_total == services
               and admin_open_hidden is False and admin_closed_hidden is True
               and pal_hidden is False and pal_open is True
               and not errors)
@@ -71,6 +80,8 @@ finally:
     srv.terminate()
 
 print(f'cards={cards}')
+print(f'services={services}')
+print(f'header_total={header_total} service_count="{service_count_text}"')
 print(f'alerts_btn={alerts_btn}')
 print(f'admin_open_hidden={admin_open_hidden} admin_closed_hidden={admin_closed_hidden}')
 print(f'pal_hidden={pal_hidden} pal_open={pal_open}')
