@@ -12,14 +12,14 @@ This is the first Docker runtime foundation. It serves the existing NodeDeck UI 
 From the repository root:
 
 ```sh
-docker compose up -d --build
+cp config/services.example.json config/services.json\ndocker compose up -d --build
 docker compose ps
 docker compose logs -f nodedeck
 ```
 
 Open <http://127.0.0.1:8097>.
 
-The example configuration is mounted read-only. It contains documentation IP addresses and will not represent your actual services. To configure real endpoints, create `./data/services.json` or change the Compose bind mount to your own configuration file. The data volume is persistent.
+Copy the example configuration, then edit your local copy with your own endpoints. The configuration is mounted read-only inside the container; probe history is stored in the persistent data volume.
 
 Example service configuration:
 
@@ -57,6 +57,6 @@ The probe worker requests the URLs explicitly entered by the administrator. Only
 - The existing browser dashboard still uses its original browser-side display/probe path; API-driven dashboard rendering is a later migration.
 - The backend stores bounded probe history as JSON files per service, not SQLite yet. SQLite and schema migrations are an early follow-up once the persistence contract and tests are established.
 - No user authentication, roles, encrypted credentials, notifications, integration adapters or visual editor are included in this bootstrap.
-- The example Compose file mounts the sample configuration read-only. Replace that mount with your own managed file before production use.
+- The Compose file mounts `config/services.json` read-only. Keep this file private if it contains internal hostnames or addresses; do not commit your personal configuration.
 
 For the full target architecture and delivery gates, see [SELF_HOSTED_PLATFORM_ROADMAP.md](SELF_HOSTED_PLATFORM_ROADMAP.md).
