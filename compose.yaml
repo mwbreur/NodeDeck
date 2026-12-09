@@ -11,6 +11,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8097
+      HOST: 0.0.0.0
       NODEDECK_DATA_DIR: /data
     volumes:
       - nodedeck-data:/data
