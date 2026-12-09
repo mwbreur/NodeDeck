@@ -55,10 +55,10 @@ Validation all green (re-run 2026-12-09):
 
 | PR | Title | Files | Assessment |
 |----|-------|-------|------------|
-| #21 | Docker-first runtime bootstrap | Dockerfile, compose.yaml, server/index.js, CI workflow, example config, docs | Pairs with epic #14 / #15; keep draft until the runtime is tested |
-| #13 | Self-hosted platform roadmap | docs/SELF_HOSTED_PLATFORM_ROADMAP.md | Docs-only, zero risk — safe to merge |
-| #10 | tokens.css as single theme source | style.css, tokens.css | Touches `style.css` (also changed by `39df1ec`) — rebase before merging |
-| #5 | Sparkline history retention | app.js | Touches `app.js` (also changed by `39df1ec`) — rebase before merging |
+| #21 | Docker-first runtime bootstrap | Dockerfile, compose.yaml, server/index.js, CI workflow, example config, docs | Pairs with epic #14 / #15; **CONFLICTING** with main (touches `.gitignore`, `package.json`, `eslint.config.mjs` which main changed since) — rebase needed; keep draft until the runtime is tested |
+| #13 | Self-hosted platform roadmap | docs/SELF_HOSTED_PLATFORM_ROADMAP.md | Docs-only, zero risk — **MERGEABLE**, safe to merge |
+| #10 | tokens.css as single theme source | style.css, tokens.css | Touches `style.css` (also changed by `39df1ec`) but hunks don't overlap — **MERGEABLE** per GitHub |
+| #5 | Sparkline history retention | app.js | Touches `app.js` (also changed by `39df1ec`) but hunks don't overlap — **MERGEABLE** per GitHub |
 
 ## What should be added to make it stand out
 
@@ -67,7 +67,6 @@ Paid-software parallels now available here for free:
 - **Installable native-app feel** → shipped as PWA (manifest + service worker + icons).
 
 Next steps, drawn from the open issues/roadmap:
-1. Merge #13 (docs-only, zero risk).
-2. Rebase #10 and #5 onto current main (both touch files `39df1ec` changed), then merge.
-3. Promote #21 out of draft once the Docker runtime is tested locally.
+1. Merge #13, #10 and #5 — GitHub reports all three MERGEABLE against current main.
+2. Rebase #21 (CONFLICTING: `.gitignore`, `package.json`, `eslint.config.mjs`) and promote it out of draft once the Docker runtime is tested locally.
 4. Roadmap order: CI checks (#11) → stable service IDs (#12) → uptime reports (#9) → theme studio (#6) → widget system (#7) → layout editor (#8) → Docker-first backend (#14/#15) → accounts/secrets (#16) → backup/restore (#17) → adapter SDK (#18) → topology/automation (#19) → multi-arch images (#20).
