@@ -17,6 +17,7 @@ const MIN_INTERVAL_MS = 15_000;
 const MAX_INTERVAL_MS = 300_000;
 const MAX_HISTORY_PER_SERVICE = 300;
 const PROBE_TIMEOUT_MS = 4_000;
+const MAX_PARALLEL_PROBES = 8;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -132,10 +133,15 @@ async function runProbeCycle() {
   if (probeInProgress || !services.length) return;
   probeInProgress = true;
   try {
-    for (const service of services) {
+    const due = services.filter((service) => {
       const previous = latest[service.id];
-      const due = !previous || Date.now() - Date.parse(previous.checkedAt) >= service.intervalMs;
-      if (due) await probe(service);
+      const checkedAt = previous ? Date.parse(previous.checkedAt) : NaN;
+      return !Number.isFinite(checkedAt) || Date.now() - checkedAt >= service.intervalMs;
+    });
+    // Keep probes concurrent enough for larger dashboards without allowing an unbounded
+    // fan-out against the monitored network.
+    for (let i = 0; i < due.length; i += MAX_PARALLEL_PROBES) {
+      await Promise.all(due.slice(i, i + MAX_PARALLEL_PROBES).map(probe));
     }
     await writeJsonAtomic(HISTORY_FILE, history);
   } catch (error) {
