@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 describe('runtime bootstrap contracts', () => {
   it('documents stable service identifiers and HTTP(S)-only endpoints', async () => {
@@ -18,7 +23,7 @@ describe('runtime bootstrap contracts', () => {
 
   it('serves only public dashboard assets and implements HEAD without a body', async () => {
     const port = await new Promise((resolve, reject) => {
-      const probe = require('node:net').createServer();
+      const probe = createServer();
       probe.once('error', reject);
       probe.listen(0, '127.0.0.1', () => {
         const selected = probe.address().port;
@@ -26,7 +31,7 @@ describe('runtime bootstrap contracts', () => {
       });
     });
     const dataDir = await mkdtemp(join(tmpdir(), 'nodedeck-runtime-'));
-    const child = spawn(process.execPath, [new URL('../server/index.js', import.meta.url).pathname], {
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../server/index.js', import.meta.url))], {
       env: {
         ...process.env,
         HOST: '127.0.0.1',
