@@ -24,9 +24,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Syntax check (node --check on all runtime JS)
+      - name: Syntax check (browser and server runtime JS)
         run: |
-          for f in *.js; do
+          for f in *.js server/*.js; do
             echo "node --check $f"
             node --check "$f"
           done
@@ -42,6 +42,9 @@ jobs:
 
       - name: "Browser smoke (deterministic: probes/API stubbed)"
         run: python tests/smoke.py
+
+      - name: Build Docker image
+        run: docker build -t nodedeck:ci .
 
       - name: Upload smoke screenshot on failure
         if: failure()
