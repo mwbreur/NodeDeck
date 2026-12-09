@@ -381,9 +381,15 @@
     dot.setAttribute('aria-label', label);
   }
 
+  /* Stable per-service key for probe history (issue #12): data-svc is set by
+     assignCardIds() and survives card reorder/add/remove; fall back to index. */
+  function cardKey(card, idx) {
+    return card.getAttribute('data-svc') || ('card-' + idx);
+  }
+
   function probeCard(card, idx) {
     if (!window.NodeDeckProbe) return;
-    var id = 'card-' + idx;
+    var id = cardKey(card, idx);
     var url = card.getAttribute('href') || '';
     var meta = card.querySelector('.card-meta');
     var dot = meta && meta.querySelector('.card-status');
@@ -416,7 +422,7 @@
       var body = card.querySelector('.card-body');
       if (body) body.appendChild(holder); else card.appendChild(holder);
     }
-    var series = window.NodeDeckHistory.series('card-' + idx, 40);
+    var series = window.NodeDeckHistory.series(cardKey(card, idx), 40);
     var vals = [];
     for (var i = 0; i < series.length; i++) {
       if (series[i].latencyMs != null) vals.push(series[i].latencyMs);
@@ -436,6 +442,7 @@
     scheduleProbe();
   });
 
+  assignCardIds();
   probeAll();
   scheduleProbe();
 
