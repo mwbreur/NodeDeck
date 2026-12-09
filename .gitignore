@@ -1,1 +1,5 @@
 node_modules/
+
+# Local homelab configuration and runtime data
+/config/services.json
+/data/
