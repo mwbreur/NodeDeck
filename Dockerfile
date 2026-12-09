@@ -2,6 +2,7 @@ FROM node:22-alpine
 
 ENV NODE_ENV=production \
     PORT=8097 \
+    HOST=0.0.0.0 \
     NODEDECK_DATA_DIR=/data
 
 WORKDIR /app
