@@ -10,7 +10,7 @@ const DATA_DIR = process.env.NODEDECK_DATA_DIR || path.join(ROOT, 'data');
 const SERVICES_FILE = process.env.NODEDECK_SERVICES_FILE || path.join(DATA_DIR, 'services.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const PORT = Number(process.env.PORT || 8097);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '127.0.0.1';
 const DEFAULT_INTERVAL_MS = 60_000;
 const MIN_INTERVAL_MS = 15_000;
 const MAX_INTERVAL_MS = 300_000;
@@ -154,7 +154,18 @@ function sendJson(res, status, value) {
   res.end(body);
 }
 
-async function serveStatic(pathname, res) {
+const PUBLIC_ROOT_FILES = new Set([
+  'index.html', 'app.js', 'style.css', 'tokens.css', 'favicon.js',
+  'history.js', 'kiosk.js', 'palette-upgrade.js', 'probe.js', 'sparkline.js'
+]);
+
+function isPublicAsset(relativePath) {
+  const parts = relativePath.split(path.sep);
+  if (parts.length === 1) return PUBLIC_ROOT_FILES.has(parts[0]);
+  return parts[0] === 'icons' && parts.slice(1).every((part) => part && !part.startsWith('.'));
+}
+
+async function serveStatic(pathname, res, method = 'GET') {
   const requested = pathname === '/' ? '/index.html' : pathname;
   let decoded;
   try { decoded = decodeURIComponent(requested); } catch { res.writeHead(400).end('Bad request'); return; }
@@ -164,8 +175,19 @@ async function serveStatic(pathname, res) {
     return;
   }
   try {
-    const stat = await fs.stat(file);
-    if (!stat.isFile()) throw Object.assign(new Error('Not a file'), { code: 'ENOENT' });
+    // Serve only the dashboard's public assets. Never expose the repository tree (config,
+    // data, source, tests, package metadata, dotfiles) through the static file handler.
+    const real = await fs.realpath(file);
+    const relative = path.relative(ROOT, real);
+    if (!isPublicAsset(relative)) {
+      res.writeHead(404).end('Not found');
+      return;
+    }
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      res.writeHead(404).end('Not found');
+      return;
+    }
     const data = await fs.readFile(file);
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
@@ -173,7 +195,8 @@ async function serveStatic(pathname, res) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin'
     });
-    res.end(data);
+    if (method === 'HEAD') res.end();
+    else res.end(data);
   } catch (error) {
     res.writeHead(error.code === 'ENOENT' ? 404 : 500).end(error.code === 'ENOENT' ? 'Not found' : 'Server error');
   }
@@ -202,7 +225,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
     return;
   }
-  await serveStatic(parsed.pathname, res);
+  await serveStatic(parsed.pathname, res, req.method);
 });
 
 async function start() {
