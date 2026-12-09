@@ -14,7 +14,7 @@ services:
       NODEDECK_DATA_DIR: /data
     volumes:
       - nodedeck-data:/data
-      - ./config/services.example.json:/data/services.json:ro
+      - ./config/services.json:/data/services.json:ro
     read_only: true
     tmpfs:
       - /tmp:size=16m,noexec,nosuid
