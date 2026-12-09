@@ -16,7 +16,7 @@ export default [
     },
   },
   {
-    files: ['tests/**/*.js', 'eslint.config.mjs'],
+    files: ['server/**/*.js', 'tests/**/*.js', 'eslint.config.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
