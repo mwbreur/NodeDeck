@@ -48,7 +48,9 @@ describe('runtime bootstrap contracts', () => {
         try {
           const response = await fetch(base + '/api/v1/health');
           if (response.ok) { ready = true; break; }
-        } catch {}
+        } catch {
+          // The server may still be starting; retry until the readiness deadline.
+        }
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       expect(ready).toBe(true);
