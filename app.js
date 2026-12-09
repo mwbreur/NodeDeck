@@ -393,8 +393,9 @@
     window.NodeDeckProbe.probeOne({ id: id, url: url, timeout: (t > 0 ? t : undefined) }, function (res) {
       statusState[id] = res.state;
       applyDot(card, res.state, res.latencyMs, res.ts);
-     if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
-     updateServiceCount();
+      if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
+      drawCardSparkline(card, idx);
+      updateServiceCount();
       var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
       syncKiosk(kioskName, kioskStatusFor(res.state));
       if (window.NodeDeckAlerts) window.NodeDeckAlerts.check(kioskName, res.state);
@@ -403,42 +404,27 @@
 
   function probeAll() {
     gridCards.forEach(function (card, idx) { probeCard(card, idx); });
-    if (window.NodeDeckSparkline) setTimeout(drawSparklines, 40);
   }
 
-  /* Static service cards ship without a sparkline holder; give each one an
-     idempotent .card-spark inside its .card-body so drawSparklines has a target. */
-  function ensureSparkHolders() {
-    var grid = document.getElementById('card-grid');
-    if (!grid) return;
-    var cards = grid.querySelectorAll('.card');
-    for (var i = 0; i < cards.length; i++) {
-      var card = cards[i];
-      if (card.querySelector('.card-spark')) continue;
-      var holder = document.createElement('div');
+  function drawCardSparkline(card, idx) {
+    if (!window.NodeDeckSparkline || !window.NodeDeckHistory || !card) return;
+    var holder = card.querySelector('.card-spark');
+    if (!holder) {
+      holder = document.createElement('div');
       holder.className = 'card-spark';
       holder.setAttribute('aria-hidden', 'true');
       var body = card.querySelector('.card-body');
       if (body) body.appendChild(holder); else card.appendChild(holder);
     }
+    var series = window.NodeDeckHistory.series('card-' + idx, 40);
+    var vals = [];
+    for (var i = 0; i < series.length; i++) {
+      if (series[i].latencyMs != null) vals.push(series[i].latencyMs);
+    }
+    var lastState = series.length ? series[series.length - 1].state : 'unknown';
+    var stroke = lastState === 'up' ? '#34d399' : (lastState === 'down' ? '#f87171' : '#a78bfa');
+    window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
   }
-  function drawSparklines() {
-    if (!window.NodeDeckSparkline || !window.NodeDeckHistory) return;
-    ensureSparkHolders();
-   gridCards.forEach(function (card, idx) {
-      var holder = card.querySelector('.card-spark');
-      if (!holder) return;
-      var series = window.NodeDeckHistory.series('card-' + idx, 40);
-      var vals = [];
-      for (var i = 0; i < series.length; i++) {
-        if (series[i].latencyMs != null) vals.push(series[i].latencyMs);
-      }
-      var lastState = series.length ? series[series.length - 1].state : 'unknown';
-      var stroke = lastState === 'up' ? '#34d399' : (lastState === 'down' ? '#f87171' : '#a78bfa');
-      window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
-    });
-  }
-
   function scheduleProbe() {
     if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
     if (!window.NodeDeckProbe) return;
