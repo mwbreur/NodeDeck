@@ -397,6 +397,7 @@
      updateServiceCount();
       var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
       syncKiosk(kioskName, kioskStatusFor(res.state));
+      if (window.NodeDeckAlerts) window.NodeDeckAlerts.check(kioskName, res.state);
    });
   }
 
@@ -941,6 +942,7 @@
   var palIndex = 0;
   var palFiltered = CMDS.slice();
   var palOpenState = false;
+  var palHideTimer = null; /* pending "hide after fade" timeout from closePal — cancelled on re-open */
 
   function renderPal() {
     if (!palList) return;
@@ -986,6 +988,9 @@
 
   function openPal() {
     if (!pal || palOpenState) return;
+    /* Race fix: a closePal() may have scheduled a 240 ms hide. If we re-open
+       before it fires, that timer would hide the freshly-opened palette. */
+    if (palHideTimer) { clearTimeout(palHideTimer); palHideTimer = null; }
     palOpenState = true;
     pal.hidden = false;
     pal.classList.add('is-open');
@@ -1011,7 +1016,8 @@
     palOpenState = false;
     pal.classList.remove('is-open');
     if (palScrim) palScrim.classList.remove('is-open');
-    setTimeout(function () {
+    palHideTimer = setTimeout(function () {
+      palHideTimer = null;
       if (pal) pal.hidden = true;
       if (palScrim) palScrim.hidden = true;
     }, 240);
@@ -1499,6 +1505,37 @@
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' && kioskBoard) closeKiosk();
   });
+
+  /* ---------- status-change alerts (browser notifications) ---------- */
+  var alertsOpenBtn = document.getElementById('alerts-open');
+  function updateAlertsBtn() {
+    if (!alertsOpenBtn || !window.NodeDeckAlerts) return;
+    var on = window.NodeDeckAlerts.isEnabled();
+    alertsOpenBtn.classList.toggle('is-on', on);
+    alertsOpenBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    alertsOpenBtn.title = on
+      ? 'Alerts on — click to disable status notifications'
+      : 'Alerts off — click to enable status notifications';
+  }
+  function toggleAlerts() {
+    if (!window.NodeDeckAlerts || !window.NodeDeckAlerts.supported()) return;
+    if (window.NodeDeckAlerts.isEnabled()) {
+      window.NodeDeckAlerts.disable();
+      updateAlertsBtn();
+    } else {
+      window.NodeDeckAlerts.enable().then(updateAlertsBtn);
+    }
+  }
+  if (alertsOpenBtn) alertsOpenBtn.addEventListener('click', toggleAlerts);
+  updateAlertsBtn(); /* reflect any persisted enabled state */
+
+  /* ---------- PWA: register the service worker (offline + installable) ---------- */
+  if ('serviceWorker' in navigator &&
+      (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* degrade silently if SW unavailable */ });
+    });
+  }
 
   window.addEventListener('scroll', onScroll, { passive: true });
 })();

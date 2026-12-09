@@ -1,0 +1,15 @@
+{
+  "name": "NodeDeck",
+  "short_name": "NodeDeck",
+  "description": "Self-hosted service dashboard — live status, topology, and a full-screen kiosk board.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07070a",
+  "theme_color": "#07070a",
+  "icons": [
+    { "src": "icons/nodedeck-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/nodedeck-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/nodedeck-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
