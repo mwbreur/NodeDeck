@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+data
+coverage
+playwright-report
+test-results
+*.log
+.env
+.env.*
+!config/*.example.json
+config/services.json
