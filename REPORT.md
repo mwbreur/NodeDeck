@@ -70,3 +70,10 @@ Next steps, drawn from the open issues/roadmap:
 1. Merge #13, #10 and #5 — GitHub reports all three MERGEABLE against current main.
 2. Rebase #21 (CONFLICTING: `.gitignore`, `package.json`, `eslint.config.mjs`) and promote it out of draft once the Docker runtime is tested locally.
 4. Roadmap order: CI checks (#11) → stable service IDs (#12) → uptime reports (#9) → theme studio (#6) → widget system (#7) → layout editor (#8) → Docker-first backend (#14/#15) → accounts/secrets (#16) → backup/restore (#17) → adapter SDK (#18) → topology/automation (#19) → multi-arch images (#20).
+## Roadmap progress (2026-12-09)
+- PR #13 (`docs/SELF_HOSTED_PLATFORM_ROADMAP.md`) reviewed and MERGED into main.
+- Phase 0 first concrete item — issue #11 "CI checks" — implemented and shipped:
+  `.github/workflows/ci.yml` + deterministic `tests/smoke.py`.
+- Validated green locally: YAML parse, `node --check` all JS, eslint, vitest, Playwright smoke PASS.
+- Committed `6a92535`, pushed to main; issue #11 auto-closed.
+- GitHub Actions CI run `48272903550`: completed / **success** (verified on GitHub, not just locally).
