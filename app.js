@@ -1367,8 +1367,13 @@
       var which = tab.getAttribute('data-tab');
       document.getElementById('admin-panel-services').hidden = which !== 'services';
       document.getElementById('admin-panel-repos').hidden = which !== 'repos';
+      var themePanel = document.getElementById('admin-panel-theme');
+      if (themePanel) themePanel.hidden = which !== 'theme';
     });
   });
+  if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
+    window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
+  }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {
     adminAddForm.addEventListener('submit', function (e) {

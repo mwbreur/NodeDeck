@@ -335,6 +335,7 @@
         <nav class="admin-tabs" role="tablist">
             <button class="admin-tab is-active" data-tab="services" type="button" role="tab">Services &amp; Cards</button>
             <button class="admin-tab" data-tab="repos" type="button" role="tab">GitHub Repos</button>
+            <button class="admin-tab" data-tab="theme" type="button" role="tab">Theme</button>
         </nav>
         <div class="admin-body">
             <p class="admin-note" style="margin:0 0 14px">🔒 <strong>No password needed — and nothing to steal.</strong> This panel edits only your own copy of the page: changes live in this browser's local storage, are never sent to a server, and no other visitor is affected. “Reset to defaults” brings the originals back.</p>
@@ -356,6 +357,7 @@
                 <p class="admin-hint">Choose which repositories appear in the “What He’s Building” section. The list is pulled live from GitHub; unticked repos are hidden on Save.</p>
                 <div id="admin-repos"><p class="admin-note">Loading repositories…</p></div>
             </div>
+            <div class="admin-panel" id="admin-panel-theme" role="tabpanel" hidden></div>
         </div>
         <footer class="admin-foot">
             <span class="admin-note" id="admin-status"></span>
@@ -390,6 +392,7 @@
     <script src="kiosk.js?v=1"></script>
    <script src="alerts.js?v=1"></script>
     <script src="reports.js?v=1"></script>
+    <script src="theme.js?v=1"></script>
    <script src="app.js?v=21"></script>
 
 </body>
