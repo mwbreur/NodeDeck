@@ -1,9 +1,13 @@
 """Playwright smoke: cards render, no pageerror, alerts button present,
-palette hide-race fixed, service worker registers. Serves the repo on a port."""
+admin panel opens/closes, palette hide-race fixed, service worker registers.
+Serves the repo on a port. Every non-local request is intercepted and stubbed,
+so service probes and GitHub API calls are deterministic — no live homelab,
+no external services, no API tokens needed (issue #11 constraint)."""
 import subprocess, time, sys
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-ROOT = '/home/michiel/web-projects/NodeDeck'
+ROOT = str(Path(__file__).resolve().parent.parent)
 PORT = 8791
 srv = subprocess.Popen(['python3', '-m', 'http.server', str(PORT)], cwd=ROOT,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -14,14 +18,33 @@ try:
         b = p.chromium.launch()
         page = b.new_page()
         page.on('pageerror', lambda e: errors.append(str(e)))
+
+        # Deterministic: stub every non-local request (service probes, GitHub API).
+        def handle(route):
+            if route.request.url.startswith(f'http://127.0.0.1:{PORT}'):
+                route.continue_()
+            else:
+                route.fulfill(status=200, content_type='application/json', body=b'{}')
+        page.route('**/*', handle)
+
         page.goto(f'http://127.0.0.1:{PORT}/index.html', wait_until='domcontentloaded')
         page.wait_for_timeout(2500)
 
         cards = page.locator('.card').count()
         alerts_btn = page.locator('#alerts-open').count()
 
+        # Admin panel: opens on click, closes on Escape (issue #11: admin open/close).
+        # Run BEFORE the palette race: an open palette leaves #pal-scrim covering
+        # the page, which would intercept real pointer clicks.
+        page.click('#admin-open')
+        admin_open_hidden = page.eval_on_selector('#admin-modal', 'el => el.hidden')
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(350)  # closeAdmin may animate before hiding
+        admin_closed_hidden = page.eval_on_selector('#admin-modal', 'el => el.hidden')
+
         # Palette race: open -> close (schedules 240ms hide) -> re-open (must cancel),
         # all in one synchronous JS tick so the gap is definitely < 240ms.
+        # JS clicks via evaluate bypass any scrim pointer-interception.
         page.evaluate("""() => {
             const btn = document.getElementById('pal-open');
             btn.click(); btn.click(); btn.click();
@@ -37,16 +60,21 @@ try:
         except Exception as e:
             sw = f'err:{e}'
 
+        ok = (cards > 0 and alerts_btn == 1
+              and admin_open_hidden is False and admin_closed_hidden is True
+              and pal_hidden is False and pal_open is True
+              and not errors)
+        if not ok:
+            page.screenshot(path=str(Path(ROOT, 'smoke-fail.png')))
         b.close()
 finally:
     srv.terminate()
 
 print(f'cards={cards}')
 print(f'alerts_btn={alerts_btn}')
+print(f'admin_open_hidden={admin_open_hidden} admin_closed_hidden={admin_closed_hidden}')
 print(f'pal_hidden={pal_hidden} pal_open={pal_open}')
 print(f'sw_regs={sw}')
 print(f'pageerrors={errors}')
-
-ok = (cards > 0 and alerts_btn == 1 and pal_hidden is False and pal_open is True and not errors)
 print('SMOKE', 'PASS' if ok else 'FAIL')
 sys.exit(0 if ok else 1)
