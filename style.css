@@ -597,3 +597,28 @@ section { margin-top: 56px; }
 }
 .board-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .board-actions .spacer { flex: 1; }
+
+/* ---- Integrations panel (issue #7) ---- */
+.int-agent { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.02); }
+.int-agent label { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.int-agent input { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text); min-width: 220px; }
+.int-list { display: flex; flex-direction: column; gap: 10px; }
+.int-row { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,0.02); }
+.int-enable { font-size: 13px; color: var(--text); display: inline-flex; gap: 6px; align-items: center; }
+.int-docs { font-size: 11px; color: var(--muted); text-decoration: none; }
+.int-docs:hover { color: var(--text); }
+.int-badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(167,139,250,.4); color: #a78bfa; }
+.int-base { font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text); min-width: 240px; margin: 8px 8px 0 0; }
+.int-base:disabled { opacity: 0.45; }
+.int-result { margin-top: 8px; }
+.int-state { display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.int-state.st-up { background: rgba(34,197,94,.15); color: #4ade80; }
+.int-state.st-degraded { background: rgba(245,158,11,.15); color: #fbbf24; }
+.int-state.st-down { background: rgba(248,113,113,.15); color: #f87171; }
+.int-state.st-unsupported { background: rgba(148,163,184,.15); color: #94a3b8; }
+.int-state.st-blocked { background: rgba(167,139,250,.15); color: #a78bfa; }
+.int-state.st-disabled { background: rgba(148,163,184,.1); color: var(--faint); }
+.int-summary { font-size: 12px; color: var(--text); margin-top: 6px; }
+.int-details { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; }
+.int-detail { background: rgba(255,255,255,0.04); padding: 2px 7px; border-radius: 6px; }
+.int-message { font-size: 11px; color: var(--faint); margin-top: 4px; }

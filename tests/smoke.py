@@ -50,6 +50,15 @@ try:
         page.wait_for_timeout(350)  # closeAdmin may animate before hiding
         admin_closed_hidden = page.eval_on_selector('#admin-modal', 'el => el.hidden')
 
+        # Integrations tab (issue #7): tab exists, panel unhides and renders one
+        # row per manifest integration. Reopen admin (the Escape above closed it).
+        page.click('#admin-open')
+        page.click('.admin-tab[data-tab="integrations"]')
+        int_rows = page.locator('.int-row').count()
+        int_panel_hidden = page.eval_on_selector('#admin-panel-integrations', 'el => el.hidden')
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(350)
+
         # Palette race: open -> close (schedules 240ms hide) -> re-open (must cancel),
         # all in one synchronous JS tick so the gap is definitely < 240ms.
         # JS clicks via evaluate bypass any scrim pointer-interception.
@@ -71,6 +80,7 @@ try:
         ok = (cards > 0 and alerts_btn == 1
               and header_total == services
               and admin_open_hidden is False and admin_closed_hidden is True
+              and int_rows > 0 and int_panel_hidden is False
               and pal_hidden is False and pal_open is True
               and not errors)
         if not ok:
@@ -84,6 +94,7 @@ print(f'services={services}')
 print(f'header_total={header_total} service_count="{service_count_text}"')
 print(f'alerts_btn={alerts_btn}')
 print(f'admin_open_hidden={admin_open_hidden} admin_closed_hidden={admin_closed_hidden}')
+print(f'int_rows={int_rows} int_panel_hidden={int_panel_hidden}')
 print(f'pal_hidden={pal_hidden} pal_open={pal_open}')
 print(f'sw_regs={sw}')
 print(f'pageerrors={errors}')

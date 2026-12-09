@@ -1395,6 +1395,8 @@
       if (alertsPanel) alertsPanel.hidden = which !== 'alerts';
       var boardsPanel = document.getElementById('admin-panel-boards');
       if (boardsPanel) boardsPanel.hidden = which !== 'boards';
+      var intPanel = document.getElementById('admin-panel-integrations');
+      if (intPanel) intPanel.hidden = which !== 'integrations';
     });
   });
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
@@ -1409,6 +1411,9 @@
     if (window.NodeDeckBoards.buildStudio) {
       window.NodeDeckBoards.buildStudio(document.getElementById('admin-panel-boards'));
     }
+  }
+  if (window.NodeDeckIntegrations && window.NodeDeckIntegrations.buildSettings) {
+    window.NodeDeckIntegrations.buildSettings(document.getElementById('admin-panel-integrations'));
   }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {

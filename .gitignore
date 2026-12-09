@@ -2,3 +2,6 @@ node_modules/
 .pr-watch/
 smoke-fail.png
 node_modules/
+
+# local integration agent credentials (issue #7)
+agent/config.json
