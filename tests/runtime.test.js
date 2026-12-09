@@ -15,4 +15,51 @@ describe('runtime bootstrap contracts', () => {
     expect(source).toContain('This bootstrap API is read-only');
     expect(source).toContain("req.method === 'GET' && parsed.pathname === '/api/v1/health'");
   });
+
+  it('serves only public dashboard assets and implements HEAD without a body', async () => {
+    const port = await new Promise((resolve, reject) => {
+      const probe = require('node:net').createServer();
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', () => {
+        const selected = probe.address().port;
+        probe.close((error) => error ? reject(error) : resolve(selected));
+      });
+    });
+    const dataDir = await mkdtemp(join(tmpdir(), 'nodedeck-runtime-'));
+    const child = spawn(process.execPath, [new URL('../server/index.js', import.meta.url).pathname], {
+      env: {
+        ...process.env,
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        NODEDECK_DATA_DIR: dataDir,
+        NODEDECK_SERVICES_FILE: join(dataDir, 'services.json')
+      },
+      stdio: 'ignore'
+    });
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      let ready = false;
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        try {
+          const response = await fetch(base + '/api/v1/health');
+          if (response.ok) { ready = true; break; }
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(ready).toBe(true);
+      expect((await fetch(base + '/')).status).toBe(200);
+      expect((await fetch(base + '/app.js')).status).toBe(200);
+      for (const path of ['/server/index.js', '/package.json', '/.gitignore', '/config/services.json', '/data/history.json']) {
+        expect((await fetch(base + path)).status).toBe(404);
+      }
+      const head = await fetch(base + '/app.js', { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(await head.text()).toBe('');
+    } finally {
+      child.kill('SIGTERM');
+      await new Promise((resolve) => child.once('exit', resolve));
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
 });
