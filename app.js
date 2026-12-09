@@ -405,7 +405,8 @@
       var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
       syncKiosk(kioskName, kioskStatusFor(res.state));
       if (window.NodeDeckAlerts) window.NodeDeckAlerts.check(kioskName, res.state);
-   });
+      if (window.NodeDeckNotify) window.NodeDeckNotify.onStatusChange(id, kioskName, res.state, res.latencyMs);
+    });
   }
 
   function probeAll() {
@@ -1369,10 +1370,15 @@
       document.getElementById('admin-panel-repos').hidden = which !== 'repos';
       var themePanel = document.getElementById('admin-panel-theme');
       if (themePanel) themePanel.hidden = which !== 'theme';
+      var alertsPanel = document.getElementById('admin-panel-alerts');
+      if (alertsPanel) alertsPanel.hidden = which !== 'alerts';
     });
   });
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
     window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
+  }
+  if (window.NodeDeckNotify && window.NodeDeckNotify.buildSettings) {
+    window.NodeDeckNotify.buildSettings(document.getElementById('admin-panel-alerts'));
   }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {
