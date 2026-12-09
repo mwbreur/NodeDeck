@@ -59,6 +59,8 @@ describe('runtime bootstrap contracts', () => {
       for (const asset of ['/alerts.js', '/reports.js', '/sw.js', '/manifest.webmanifest']) {
         expect((await fetch(base + asset)).status).toBe(200);
       }
+      const manifest = await fetch(base + '/manifest.webmanifest');
+      expect(manifest.headers.get('content-type')).toContain('application/manifest+json');
       for (const path of ['/server/index.js', '/package.json', '/.gitignore', '/config/services.json', '/data/history.json', '/docs/DOCKER_SETUP.md', '/tests/runtime.test.js']) {
         expect((await fetch(base + path)).status).toBe(404);
       }
