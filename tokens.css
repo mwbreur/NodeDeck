@@ -1,9 +1,8 @@
 /* ============================================================
    NodeDeck // tokens.css — design tokens (single source of truth)
-   Mirrors style.css :root so adoption is drop-in. Loaded BEFORE
-   style.css, so style.css may still override any duplicate. The
-   additive scales below (spacing / shadow / motion) are new and
-   available for future consumption without touching the look.
+   Canonical source for the visual system. Loaded before style.css;
+   component rules consume these variables and themes can override
+   them without competing duplicate :root declarations.
    ============================================================ */
 :root {
     /* surfaces */

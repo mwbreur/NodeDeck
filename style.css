@@ -4,28 +4,6 @@
    Violet / orange accents · quiet motion — no neon glass
    ============================================================ */
 
-:root {
-    --bg: #07070a;
-    --bg-2: #0a0a10;
-    --panel: #0d0d13;
-    --panel-solid: #0d0d13;
-    --border: rgba(255, 255, 255, 0.085);
-    --border-strong: rgba(255, 255, 255, 0.17);
-   --cyan: #a78bfa;
-   --cyan-bright: #c7b3fb;
-    --violet: #a78bfa;
-   --thread: #ff8a3d;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --text: #ececf1;
-    --muted: #a2a2b2;
-    --faint: #7a7a88;
-    --radius: 16px;
-    --font-display: 'Inter', system-ui, -apple-system, sans-serif;
-    --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-}
 
 * { box-sizing: border-box; }
 
