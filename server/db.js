@@ -70,6 +70,35 @@ const MIGRATIONS = [
       db.exec('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)');
     }
   }
+  ,
+  {
+    // Issue #16: accounts, sessions, encrypted credential vault, audit log.
+    version: 2,
+    up(db) {
+      db.exec(
+        'CREATE TABLE accounts (' +
+        'id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, ' +
+        'role TEXT NOT NULL CHECK (role IN (\'admin\', \'operator\', \'viewer\')), created_at TEXT NOT NULL)'
+      );
+      db.exec(
+        'CREATE TABLE sessions (' +
+        'token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), ' +
+        'created_at TEXT NOT NULL, expires_at TEXT NOT NULL)'
+      );
+      db.exec('CREATE INDEX idx_sessions_expiry ON sessions (expires_at)');
+      db.exec(
+        'CREATE TABLE vault_entries (' +
+        'id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, ' +
+        'ciphertext TEXT NOT NULL, updated_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0)'
+      );
+      db.exec(
+        'CREATE TABLE audit_log (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT, action TEXT NOT NULL, ' +
+        'target TEXT, detail TEXT, ip TEXT)'
+      );
+      db.exec('CREATE INDEX idx_audit_at ON audit_log (at)');
+    }
+  }
 ];
 
 module.exports = { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS, DB_FILENAME };

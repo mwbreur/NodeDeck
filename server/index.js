@@ -20,6 +20,9 @@ const { seedConfig } = require('./services');
 const { probe } = require('./probe');
 const { createScheduler } = require('./scheduler');
 const { createApiRouter } = require('./api');
+const { createAuth } = require('./auth');
+const { createVault } = require('./vault');
+const { createAudit } = require('./audit');
 const { serveStatic } = require('./static');
 const {
   BackupError,
@@ -43,6 +46,10 @@ const VERSION = process.env.npm_package_version || require('../package.json').ve
 const BACKUP_DIR = process.env.NODEDECK_BACKUP_DIR || path.join(DATA_DIR, 'backups');
 const BACKUP_KEEP = Number(process.env.NODEDECK_BACKUP_KEEP || 7);
 const BACKUP_INTERVAL_MS = Number(process.env.NODEDECK_BACKUP_INTERVAL_MS || 0);
+// Issue #16: session lifetime, kiosk (read-only) mode, vault encryption key.
+const SESSION_TTL_MS = Number(process.env.NODEDECK_SESSION_TTL_MS || 43_200_000);
+const KIOSK_MODE = process.env.NODEDECK_KIOSK === '1' || process.env.NODEDECK_KIOSK === 'true';
+const SECRET_KEY = process.env.NODEDECK_SECRET_KEY || '';
 
 let shuttingDown = false;
 
@@ -159,6 +166,12 @@ async function main() {
     importBackup,
     getBackupFile,
     restoreByName
+    ,
+    auth: createAuth({ db, sessionTtlMs: SESSION_TTL_MS }),
+    vault: createVault({ db, secretKey: SECRET_KEY }),
+    audit: createAudit({ db }),
+    kiosk: KIOSK_MODE,
+    sessionTtlMs: SESSION_TTL_MS
   });
 
   const scheduledBackups = createScheduledBackups({
@@ -184,6 +197,12 @@ async function main() {
     console.log('[NodeDeck] listening on ' + HOST + ':' + PORT);
     console.log('[NodeDeck] loaded ' + services.length + ' configured services');
     console.log('[NodeDeck] schema version ' + getSchemaVersion(db) + ', database ' + path.join(DATA_DIR, 'nodedeck.db'));
+    if (KIOSK_MODE) {
+      console.log('[NodeDeck] kiosk mode enabled: the API is read-only (logout allowed)');
+    }
+    if (!SECRET_KEY) {
+      console.log('[NodeDeck] warning: NODEDECK_SECRET_KEY is not set — credential vault writes/reads will refuse until it is configured');
+    }
     if (scheduledBackups.enabled) {
       scheduledBackups.start();
       console.log('[NodeDeck] scheduled backups every ' + BACKUP_INTERVAL_MS + ' ms into ' + BACKUP_DIR + ' (keep ' + BACKUP_KEEP + ')');

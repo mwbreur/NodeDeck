@@ -46,19 +46,23 @@ function sample(serviceId, index) {
 }
 
 describe('SQLite migrations', () => {
-  it('applies v1 once, records the version and is idempotent', () => {
+  it('applies every migration once, records the version and is idempotent', () => {
     const { db } = openTemp();
     expect(getSchemaVersion(db)).toBe(0);
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(1);
+    expect(getSchemaVersion(db)).toBe(2);
     // Second run must be a no-op: no duplicate rows, no errors.
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(1);
+    expect(getSchemaVersion(db)).toBe(2);
     const rows = db.prepare('SELECT version FROM schema_migrations').all();
-    expect(rows).toHaveLength(1);
+    expect(rows.map((row) => row.version)).toEqual([1, 2]);
     expect(hasTable(db, 'services')).toBe(true);
     expect(hasTable(db, 'history_samples')).toBe(true);
     expect(hasTable(db, 'meta')).toBe(true);
+    expect(hasTable(db, 'accounts')).toBe(true);
+    expect(hasTable(db, 'sessions')).toBe(true);
+    expect(hasTable(db, 'vault_entries')).toBe(true);
+    expect(hasTable(db, 'audit_log')).toBe(true);
     expect(!!db.prepare(
       "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_history_service_checked'"
     ).get()).toBe(true);

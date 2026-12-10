@@ -1,0 +1,166 @@
+'use strict';
+
+// Accounts, sessions, roles and brute-force control for NodeDeck (issue #16).
+// Passwords are scrypt-hashed with node:crypto and stored as
+// 'scrypt$<saltHex>$<hashHex>'; sessions are opaque random tokens whose
+// SHA-256 digest is stored — the raw token never touches the database.
+// Brute-force protection is an in-memory rolling window keyed by ip|username.
+
+const crypto = require('node:crypto');
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/;
+const PASSWORD_MIN_LENGTH = 10;
+const PASSWORD_MAX_LENGTH = 200;
+const SCRYPT_KEY_LENGTH = 64;
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
+const DEFAULT_SESSION_TTL_MS = 43200000; // 12 hours
+const DEFAULT_MAX_LOGIN_FAILURES = 10;
+const DEFAULT_LOCKOUT_WINDOW_MS = 900000; // 15 minutes
+
+class AuthError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'AuthError';
+    this.code = code;
+  }
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const derived = crypto.scryptSync(password, salt, SCRYPT_KEY_LENGTH, SCRYPT_PARAMS);
+  return 'scrypt$' + salt.toString('hex') + '$' + derived.toString('hex');
+}
+
+function verifyPassword(password, storedHash) {
+  const parts = String(storedHash).split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const salt = Buffer.from(parts[1], 'hex');
+  const expected = Buffer.from(parts[2], 'hex');
+  if (expected.length === 0) return false;
+  const derived = crypto.scryptSync(password, salt, expected.length, SCRYPT_PARAMS);
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+// Precomputed dummy hash so unknown-user logins perform the same scrypt work
+// as known-user ones — timing must not reveal whether an account exists.
+const DUMMY_HASH = hashPassword(crypto.randomBytes(32).toString('hex'));
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function createAuth(deps) {
+  const {
+    db,
+    sessionTtlMs = DEFAULT_SESSION_TTL_MS,
+    maxLoginFailures = DEFAULT_MAX_LOGIN_FAILURES,
+    lockoutWindowMs = DEFAULT_LOCKOUT_WINDOW_MS,
+    now = () => Date.now()
+  } = deps;
+
+  // Keyed 'ip|lowercased-username' -> array of failure timestamps inside the
+  // rolling lockout window.
+  const loginFailures = new Map();
+
+  function isoTime(ms) {
+    return new Date(ms).toISOString();
+  }
+
+  function hasAccounts() {
+    const row = db.prepare('SELECT COUNT(*) AS count FROM accounts').get();
+    return row.count > 0;
+  }
+
+  function setupAdmin(username, password) {
+    if (hasAccounts()) {
+      throw new AuthError('SETUP_CLOSED', 'Setup is closed because accounts already exist.');
+    }
+    if (typeof username !== 'string' || !USERNAME_PATTERN.test(username)) {
+      throw new AuthError('INVALID_USERNAME',
+        'Username must start with a letter or digit and then use [a-zA-Z0-9._-], up to 32 characters.');
+    }
+    if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
+      throw new AuthError('WEAK_PASSWORD', 'Password must be between 10 and 200 characters.');
+    }
+    const id = crypto.randomUUID();
+    db.prepare('INSERT INTO accounts (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, username, hashPassword(password), 'admin', isoTime(now()));
+    return { id, username, role: 'admin' };
+  }
+
+  function recordFailure(key, timestamp) {
+    const entries = loginFailures.get(key) || [];
+    entries.push(timestamp);
+    loginFailures.set(key, entries);
+  }
+
+  // Failures strictly inside the rolling window; stale entries are pruned.
+  function recentFailures(key, timestamp) {
+    const entries = loginFailures.get(key) || [];
+    const fresh = entries.filter((at) => timestamp - at < lockoutWindowMs);
+    if (fresh.length === 0) loginFailures.delete(key);
+    else loginFailures.set(key, fresh);
+    return fresh;
+  }
+
+  function login(username, password, ip = 'unknown') {
+    const timestamp = now();
+    const key = String(ip) + '|' + String(username).toLowerCase();
+    if (recentFailures(key, timestamp).length >= maxLoginFailures) {
+      throw new AuthError('RATE_LIMITED', 'Too many failed login attempts; try again later.');
+    }
+    const account = db.prepare('SELECT id, username, password_hash, role FROM accounts WHERE username = ?').get(username);
+    if (!account) {
+      // Equalise timing: run a dummy scrypt verify for unknown users.
+      verifyPassword(String(password), DUMMY_HASH);
+      recordFailure(key, timestamp);
+      throw new AuthError('AUTH_FAILED', 'Invalid username or password.');
+    }
+    if (!verifyPassword(String(password), account.password_hash)) {
+      recordFailure(key, timestamp);
+      throw new AuthError('AUTH_FAILED', 'Invalid username or password.');
+    }
+    loginFailures.delete(key);
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = timestamp + sessionTtlMs;
+    db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .run(sha256Hex(token), account.id, isoTime(timestamp), isoTime(expiresAt));
+    return { token, account: { id: account.id, username: account.username, role: account.role } };
+  }
+
+  function logout(token) {
+    if (typeof token !== 'string' || token.length === 0) return undefined;
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256Hex(token));
+    return undefined;
+  }
+
+  function resolveSession(token) {
+    if (typeof token !== 'string' || token.length === 0) return null;
+    const row = db.prepare(
+      'SELECT s.token_hash, s.expires_at, a.id, a.username, a.role ' +
+      'FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ?'
+    ).get(sha256Hex(token));
+    if (!row) return null;
+    if (row.expires_at <= isoTime(now())) {
+      // Lazily delete expired rows encountered during resolution.
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(row.token_hash);
+      return null;
+    }
+    return { account: { id: row.id, username: row.username, role: row.role }, expiresAt: row.expires_at };
+  }
+
+  function listAccounts() {
+    return db.prepare('SELECT id, username, role, created_at AS createdAt FROM accounts ORDER BY created_at, id')
+      .all()
+      .map((row) => ({ id: row.id, username: row.username, role: row.role, createdAt: row.createdAt }));
+  }
+
+  function purgeExpiredSessions() {
+    const result = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(isoTime(now()));
+    return Number(result.changes);
+  }
+
+  return { hasAccounts, setupAdmin, login, logout, resolveSession, listAccounts, purgeExpiredSessions };
+}
+
+module.exports = { AuthError, createAuth };
