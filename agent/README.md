@@ -27,6 +27,7 @@ directly from the browser.
 {
   "port": 8792,
   "host": "127.0.0.1",
+  "pairingToken": "",
   "integrations": {
     "docker": { "baseUrl": "http://127.0.0.1:2375", "statusPath": "/containers/json" },
     "proxmox": {
@@ -47,5 +48,9 @@ directly from the browser.
 - `agent/config.json` is **gitignored** — never commit tokens.
 - Tokens are injected server-side and never logged, never sent to the browser.
 - The agent binds to `127.0.0.1` by default; only expose it deliberately (e.g. behind a reverse proxy with auth).
+- **Pairing (issue #18):** set `pairingToken` in `config.json`; every caller must
+  send `Authorization: Bearer <token>`. Empty = open (backward compatibility).
+- **Revocation:** remove or rotate `pairingToken` and restart the agent. The
+  check is constant-time-ish, so it does not leak the token via timing.
 - Upstream HTTP status is passed through, so the browser's classifier still maps
   401/403 → `unsupported`, 404 → `unsupported`, 5xx → `down`.

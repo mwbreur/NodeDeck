@@ -21,6 +21,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const security = require('./security.js');
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 let config;
@@ -33,11 +34,11 @@ try {
 const PORT = Number(config.port) || 8792;
 const HOST = config.host || '127.0.0.1';
 const integrations = config.integrations && typeof config.integrations === 'object' ? config.integrations : {};
-
 function json(res, status, body) {
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify(body));
 }
+
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
@@ -57,6 +58,15 @@ const server = http.createServer(async (req, res) => {
   const cfg = integrations[id];
   if (!cfg || !cfg.baseUrl) {
     json(res, 404, { error: 'integration not configured: ' + id });
+    return;
+  }
+  /* Pairing token (issue #18): when config.pairingToken is set, every caller
+   * must present it as "Authorization: Bearer <token>". Revocation = remove or
+   * rotate the token in config.json and restart. /health stays open for liveness. */
+  const pairingToken = config.pairingToken || '';
+  const auth = String(req.headers['authorization'] || '');
+  if (!security.validatePairingToken(auth, pairingToken)) {
+    json(res, 401, { error: 'unauthorized: missing or invalid pairing token' });
     return;
   }
 

@@ -1,6 +1,7 @@
 {
   "port": 8792,
   "host": "127.0.0.1",
+  "pairingToken": "REPLACE_ME_WITH_A_LONG_RANDOM_TOKEN",
   "integrations": {
     "docker": {
       "baseUrl": "http://127.0.0.1:2375",

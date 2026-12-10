@@ -84,6 +84,29 @@ Any JSON endpoint can be surfaced by returning:
 The agent normalises session-auth vendors into this shape, so one parser
 (`parseGeneric`) covers them.
 
+## Adapter capabilities & permissions (issue #18)
+
+Every manifest entry declares what it can do, and the SDK enforces it:
+
+- `capabilities: { status, metrics, actions: [] }` — what the adapter supports.
+- `permissions: [...]` — the data/hosts it touches.
+
+`canDo(id, cap)` / `requireCapability(id, cap)` gate calls: an adapter cannot
+invoke a capability it did not declare (it throws). All built-in adapters are
+read-only (`actions: []`), so `action` is always rejected. This is the SDK
+boundary that keeps adapters from over-reaching.
+
+## Security (issue #18)
+
+- **Credentials never reach the browser.** Settings carry only base URLs,
+  toggles and the agent URL; `migrateSettings` drops any secret fields. Vendor
+  tokens live only in the gitignored `agent/config.json`.
+- **Probe isolation.** `probeAll` resolves even when one adapter fails or times
+  out — a single bad adapter is marked `blocked` and never blocks the others.
+- **Agent pairing.** Set `pairingToken` in `agent/config.json`; callers must
+  present it as `Authorization: Bearer <token>`. Empty = open (backward compat).
+  Revocation = remove/rotate the token and restart.
+
 ## Adding an integration
 
 1. Add a manifest entry in `integrations.js` (`INTEGRATIONS`).

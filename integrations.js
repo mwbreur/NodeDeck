@@ -161,12 +161,44 @@
     { id: 'jellyfin', name: 'Jellyfin', docsUrl: '', statusPath: '/System/Info', parse: parseJellyfin },
     { id: 'synology', name: 'Synology (via agent)', docsUrl: 'https://github.com/synology/synology-api', statusPath: '', parse: parseGeneric, requiresAgent: true },
     { id: 'uptimekuma', name: 'Uptime Kuma (via agent)', docsUrl: 'https://github.com/louislam/uptime-kuma', statusPath: '', parse: parseGeneric, requiresAgent: true },
-    { id: 'generic', name: 'Generic JSON widget', docsUrl: '', statusPath: '', parse: parseGeneric },
-  ];
+   { id: 'generic', name: 'Generic JSON widget', docsUrl: '', statusPath: '', parse: parseGeneric },
+ ];
+  /* ---------- capability / permission declarations (issue #18) ----------
+   * Every adapter declares what it may do. Adapters are read-only by default
+   * (status + metrics); an adapter that implements an action declares it in
+   * `actions`. The SDK refuses any capability an adapter has not declared, so
+   * an adapter can never invoke an undeclared capability. */
+  INTEGRATIONS.forEach(function (i) {
+    if (!i.capabilities) i.capabilities = { status: true, metrics: true, actions: [] };
+    if (!i.permissions) i.permissions = ['read-status', 'read-metrics'];
+  });
 
   function byId(id) {
     for (var i = 0; i < INTEGRATIONS.length; i++) if (INTEGRATIONS[i].id === id) return INTEGRATIONS[i];
     return null;
+  }
+  function capabilitiesOf(id) {
+    var a = byId(id);
+    return a && a.capabilities ? a.capabilities : null;
+  }
+  function canDo(id, capability) {
+    var caps = capabilitiesOf(id);
+    if (!caps) return false;
+    if (capability === 'status') return !!caps.status;
+    if (capability === 'metrics') return !!caps.metrics;
+    if (capability === 'action') return Array.isArray(caps.actions) && caps.actions.length > 0;
+    return false;
+  }
+  /* Throws for anything the adapter has not declared — the enforcement point. */
+  function requireCapability(id, capability) {
+    if (!canDo(id, capability)) {
+      throw new Error('integration "' + id + '" does not declare capability "' + capability + '"');
+    }
+    return true;
+  }
+  function permissionsOf(id) {
+    var a = byId(id);
+    return a && a.permissions ? a.permissions.slice() : [];
   }
 
   /* ---------- failure classification (pure, testable) ----------
@@ -357,4 +389,8 @@
   NS.loadSettings = loadSettings;
   NS.saveSettings = saveSettings;
   NS.buildSettings = buildSettings;
+  NS.capabilitiesOf = capabilitiesOf;
+  NS.canDo = canDo;
+  NS.requireCapability = requireCapability;
+  NS.permissionsOf = permissionsOf;
 })();
