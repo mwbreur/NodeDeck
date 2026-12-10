@@ -72,6 +72,8 @@
     var prev = lastStates[name];
     lastStates[name] = state;
     if (prev === undefined || prev === state) return; /* nothing changed yet */
+    /* Quiet hours (configured in the Alerts admin tab) suppress browser alerts too. */
+    if (window.NodeDeckNotify && window.NodeDeckNotify.isQuietNow()) return;
     if (BAD[state] && !BAD[prev]) {
       notify('\u26a0 ' + name + ' is ' + (state === 'down' ? 'down' : 'unreachable'),
         'NodeDeck probe reported a status change.');

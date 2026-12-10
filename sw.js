@@ -5,7 +5,7 @@
  * never served from a stale cache. */
 'use strict';
 
-var VERSION = 'nd-v1';
+var VERSION = 'nd-v2';
 var CORE = [
   './',
   './index.html',

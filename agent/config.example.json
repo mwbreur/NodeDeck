@@ -1,0 +1,48 @@
+{
+  "port": 8792,
+  "host": "127.0.0.1",
+  "pairingToken": "REPLACE_ME_WITH_A_LONG_RANDOM_TOKEN",
+  "integrations": {
+    "docker": {
+      "baseUrl": "http://127.0.0.1:2375",
+      "statusPath": "/containers/json"
+    },
+    "proxmox": {
+      "baseUrl": "https://pve.example:8006",
+      "statusPath": "/api2/json/cluster/status",
+      "authHeader": { "name": "Authorization", "value": "Bearer REPLACE_ME" }
+    },
+    "truenas": {
+      "baseUrl": "https://truenas.example",
+      "statusPath": "/api/v2.0/system/general",
+      "authHeader": { "name": "X-Auth-Api-Key", "value": "REPLACE_ME" }
+    },
+    "homeassistant": {
+      "baseUrl": "https://ha.example",
+      "statusPath": "/api/",
+      "authHeader": { "name": "Authorization", "value": "Bearer REPLACE_ME" }
+    },
+    "adguard": {
+      "baseUrl": "http://adguard.example:80",
+      "statusPath": "/control/stats",
+      "authHeader": { "name": "Authorization", "value": "Basic REPLACE_ME" }
+    },
+    "pihole": {
+      "baseUrl": "http://pihole.example",
+      "statusPath": "/api.php?summaryRaw",
+      "authHeader": { "name": "X-Auth-Password", "value": "REPLACE_ME" }
+    },
+    "jellyfin": {
+      "baseUrl": "https://jellyfin.example",
+      "statusPath": "/System/Info"
+    },
+    "synology": {
+      "baseUrl": "https://synology.example",
+      "statusPath": "/webapi/auth.cgi?api=SYNO.Auth.Login&version=1&method=login&account=REPLACE_ME&passwd=REPLACE_ME"
+    },
+    "uptimekuma": {
+      "baseUrl": "https://kuma.example",
+      "statusPath": "/api/status-page/default"
+    }
+  }
+}

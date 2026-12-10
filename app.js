@@ -18,10 +18,10 @@
   var statusState = Object.create(null);
   var headerStatusEl = document.querySelector('.header-status');
   function updateServiceCount() {
-    var keys = Object.keys(statusState);
+    var total = gridCards.length;
     var probed = 0, up = 0, down = 0, unreach = 0, pending = false;
-    keys.forEach(function (c) {
-      var s = statusState[c];
+    gridCards.forEach(function (card, idx) {
+      var s = statusState[cardKey(card, idx)] || 'unknown';
       if (s === 'checking') { pending = true; return; }
       if (s === 'up') { probed++; up++; }
       else if (s === 'down') { probed++; down++; }
@@ -30,10 +30,10 @@
     });
     if (pending || !countEl) return;
     if (probed === 0) {
-      countEl.textContent = keys.length + (keys.length === 1 ? ' service' : ' services');
+      countEl.textContent = total + (total === 1 ? ' service' : ' services');
       return;
     }
-    countEl.textContent = keys.length + (keys.length === 1 ? ' service' : ' services') +
+    countEl.textContent = total + (total === 1 ? ' service' : ' services') +
       ' · ' + up + ' up' +
       (down ? ' · ' + down + ' down' : '') +
       (unreach ? ' · ' + unreach + ' unreachable' : '');
@@ -334,6 +334,7 @@
   }
 
   /* ---------- per-card status dots ---------- */
+  assignCardIds();
   gridCards.forEach(function (card, idx) {
     var meta = card.querySelector('.card-meta');
     if (!meta || meta.querySelector('.card-status')) return;
@@ -341,7 +342,7 @@
     dot.className = 'card-status is-unknown';
     dot.setAttribute('title', 'Status not probed — no reachability data in this client');
     dot.setAttribute('aria-label', 'Status unknown');
-    statusState['card-' + idx] = 'unknown';
+    statusState[cardKey(card, idx)] = 'unknown';
     meta.insertBefore(dot, meta.firstChild);
   });
   updateServiceCount();
@@ -405,7 +406,8 @@
       var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
       syncKiosk(kioskName, kioskStatusFor(res.state));
       if (window.NodeDeckAlerts) window.NodeDeckAlerts.check(kioskName, res.state);
-   });
+      if (window.NodeDeckNotify) window.NodeDeckNotify.onStatusChange(id, kioskName, res.state, res.latencyMs);
+    });
   }
 
   function probeAll() {
@@ -545,7 +547,7 @@
       var name = ((card.querySelector('.card-name') || {}).textContent || '').trim() || 'service';
       var ip = ((card.querySelector('.ip-chip') || {}).textContent || '').trim();
       var dot = card.querySelector('.card-status');
-      var state = statusState['card-' + idx] || 'unknown';
+      var state = statusState[cardKey(card, idx)] || 'unknown';
       if (state === 'up') up++;
       else if (state === 'down') down++;
       else if (state === 'unreach') unreach++;
@@ -1135,23 +1137,42 @@
         dot.setAttribute('aria-label', 'Status unknown');
         meta.insertBefore(dot, meta.firstChild);
       }
-      statusState['card-' + idx] = 'unknown';
+      statusState[cardKey(card, idx)] = 'unknown';
     });
     updateServiceCount();
     probeAll();
     applyFilters();
   }
-
-  /* Apply the saved overrides: replace the hardcoded cards with the admin-defined set */
   function applyAdminOverrides() {
     var cfg = loadAdminConfig();
+    /* Apply the saved overrides: replace the hardcoded cards with the
+       admin-defined set, ordered by the active board (#8). */
+    if ((!cfg || !Array.isArray(cfg.cards)) && window.NodeDeckBoards) {
+      /* Boards need stable card ids: materialise the built-in cards once so
+         existing installations migrate without losing configured services. */
+      var snapshot = domSnapshot || (domSnapshot = collectDomCards());
+      if (snapshot.length) {
+        saveAdminConfig({ cards: snapshot });
+        cfg = loadAdminConfig();
+      }
+    }
     if (!cfg || !Array.isArray(cfg.cards)) return;
     var grid = document.getElementById('card-grid');
     if (!grid) return;
     domSnapshot = null; /* grid content changed — any DOM snapshot is stale */
-    grid.innerHTML = cfg.cards.length
-      ? cfg.cards.map(renderCardHTML).join('')
-      : '<p class="admin-empty">No services yet — add one in the Admin panel.</p>';
+    var html;
+    if (window.NodeDeckBoards && window.NodeDeckBoards.renderBoard) {
+      html = window.NodeDeckBoards.renderBoard(cfg.cards, renderCardHTML);
+    } else {
+      html = cfg.cards.length
+        ? cfg.cards.map(renderCardHTML).join('')
+        : '<p class="admin-empty">No services yet — add one in the Admin panel.</p>';
+    }
+    grid.innerHTML = html;
+    if (window.NodeDeckBoards) {
+      window.NodeDeckBoards.renderBoardBar();
+      window.NodeDeckBoards.startWidgets();
+    }
     refreshCards();
   }
 
@@ -1345,6 +1366,7 @@
   function resetAdmin() {
     if (!window.confirm('Reset services and repo choices to the defaults? This clears your saved changes.')) return;
     try { localStorage.removeItem(ADMIN_KEY); } catch { /* ignore */ }
+    if (window.NodeDeckBoards && window.NodeDeckBoards.reset) window.NodeDeckBoards.reset();
     adminEdits = {};
     var grid = document.getElementById('card-grid');
     if (grid) {
@@ -1367,8 +1389,32 @@
       var which = tab.getAttribute('data-tab');
       document.getElementById('admin-panel-services').hidden = which !== 'services';
       document.getElementById('admin-panel-repos').hidden = which !== 'repos';
+      var themePanel = document.getElementById('admin-panel-theme');
+      if (themePanel) themePanel.hidden = which !== 'theme';
+      var alertsPanel = document.getElementById('admin-panel-alerts');
+      if (alertsPanel) alertsPanel.hidden = which !== 'alerts';
+      var boardsPanel = document.getElementById('admin-panel-boards');
+      if (boardsPanel) boardsPanel.hidden = which !== 'boards';
+      var intPanel = document.getElementById('admin-panel-integrations');
+      if (intPanel) intPanel.hidden = which !== 'integrations';
     });
   });
+  if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
+    window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
+  }
+  if (window.NodeDeckNotify && window.NodeDeckNotify.buildSettings) {
+    window.NodeDeckNotify.buildSettings(document.getElementById('admin-panel-alerts'));
+  }
+  if (window.NodeDeckBoards) {
+    window.NodeDeckBoards.getCards = editableCards;
+    window.NodeDeckBoards.onAfterRender = function () { applyAdminOverrides(); };
+    if (window.NodeDeckBoards.buildStudio) {
+      window.NodeDeckBoards.buildStudio(document.getElementById('admin-panel-boards'));
+    }
+  }
+  if (window.NodeDeckIntegrations && window.NodeDeckIntegrations.buildSettings) {
+    window.NodeDeckIntegrations.buildSettings(document.getElementById('admin-panel-integrations'));
+  }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {
     adminAddForm.addEventListener('submit', function (e) {
@@ -1475,7 +1521,7 @@
     var services = [];
     gridCards.forEach(function (card, idx) {
       var name = ((card.querySelector('.card-name') || {}).textContent || '').trim() || 'service';
-      services.push({ name: name, status: kioskStatusFor(statusState['card-' + idx] || 'unknown') });
+      services.push({ name: name, status: kioskStatusFor(statusState[cardKey(card, idx)] || 'unknown') });
     });
     return services;
   }

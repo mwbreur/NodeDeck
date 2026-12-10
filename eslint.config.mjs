@@ -23,4 +23,12 @@ export default [
       globals: { ...globals.node },
     },
   },
+  {
+    files: ['agent/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+  },
 ];

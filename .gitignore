@@ -1,6 +1,10 @@
 .pr-watch/
 smoke-fail.png
+node_modules/
 
 # Local homelab configuration and runtime data
 /config/services.json
 /data/
+
+# local integration agent credentials (issue #7)
+agent/config.json
