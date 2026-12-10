@@ -536,11 +536,25 @@ section { margin-top: 56px; }
 .kiosk-open, .admin-open, .alerts-open {
     font-family: var(--font-ui); font-size: 13px; line-height: 1.2; padding: 10px 14px;
     border-radius: 12px; border: 0; box-shadow: inset 0 0 0 1px var(--border);
-    background: var(--panel); color: var(--text); cursor: pointer;
+    background: var(--panel); color: var(--text); cursor: pointer; outline: none;
     transition: box-shadow .2s, color .2s;
 }
-.kiosk-open:hover, .admin-open:hover, .alerts-open:hover { box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .5); }
+/* Header buttons speak the search-field language in every state: hover adds a
+   soft violet glow on top of the ring, keyboard focus matches the search
+   input's focus ring exactly, press deepens it. */
+.kiosk-open:hover, .admin-open:hover, .alerts-open:hover {
+    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .5), 0 0 14px rgba(167, 139, 250, .18);
+}
+.kiosk-open:focus-visible, .admin-open:focus-visible, .alerts-open:focus-visible {
+    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .5);
+}
+.kiosk-open:active, .admin-open:active, .alerts-open:active {
+    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .7);
+    background: var(--bg-2);
+}
+.hdr-ico { color: var(--faint); margin-right: 7px; }
 .alerts-open.is-on { color: var(--green); box-shadow: inset 0 0 0 1px rgba(52, 211, 153, .5); }
+.alerts-open.is-on:hover { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, .5), 0 0 14px rgba(52, 211, 153, .18); }
 
 /* ============================================================
    NodeDeck // W3 — sparkline trend on each service card
