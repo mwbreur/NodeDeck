@@ -350,7 +350,16 @@
   /* ---------- live probing (W1): real reachability, honest states ---------- */
   var PROBE_FOCUSED_MS = 60000;   /* re-probe every 60s while the tab is focused */
   var PROBE_HIDDEN_MS = 300000;   /* every 300s while hidden — be gentle on the LAN */
+  var PROBE_CONCURRENCY = 6;      /* issue #26: bound simultaneous probes so bursts stay gentle */
+  var PROBE_JITTER_FRACTION = 0.2;/* issue #26: ±20% jitter spreads scheduled cycles apart */
+  var STALE_AFTER_MS = 600000;    /* issue #26: lastGood older than 10 min gets an honest stale hint */
   var probeTimer = null;
+  var streakTracker = (window.NodeDeckProbe && window.NodeDeckProbe.createStreakTracker)
+    ? window.NodeDeckProbe.createStreakTracker() : null;
+  if (streakTracker) {
+    /* Additional exposure for diagnostics/tests — delegates to this app's tracker. */
+    window.NodeDeckProbe.streakInfo = function (id) { return streakTracker.info(id); };
+  }
 
   var STATE_LABEL = {
     up: 'Reachable',
@@ -388,8 +397,27 @@
     return card.getAttribute('data-svc') || ('card-' + idx);
   }
 
+  /* Issue #26: preserve the last known good result with an explicit stale hint.
+     When the current state is not 'up' and lastGood is older than
+     STALE_AFTER_MS, append an honest age note to the dot title/aria-label —
+     never fake green, never remove the existing dot behaviour. */
+  function markStaleHint(card, id, state) {
+    if (state === 'up' || !streakTracker) return;
+    var info = streakTracker.info(id);
+    if (!info || !info.lastGood) return;
+    if (Date.now() - info.lastGood.ts <= STALE_AFTER_MS) return;
+    var meta = card.querySelector('.card-meta');
+    var dot = meta && meta.querySelector('.card-status');
+    if (!dot) return;
+    var hint = 'last confirmed up ' + agoText(info.lastGood.ts);
+    var title = dot.getAttribute('title') || '';
+    if (title.indexOf(hint) === -1) dot.setAttribute('title', title ? title + ' · ' + hint : hint);
+    var aria = dot.getAttribute('aria-label') || '';
+    if (aria.indexOf(hint) === -1) dot.setAttribute('aria-label', aria ? aria + ' — ' + hint : hint);
+  }
+
   function probeCard(card, idx) {
-    if (!window.NodeDeckProbe) return;
+    if (!window.NodeDeckProbe || typeof window.NodeDeckProbe.probeOne !== 'function') return Promise.resolve();
     var id = cardKey(card, idx);
     var url = card.getAttribute('href') || '';
     var meta = card.querySelector('.card-meta');
@@ -397,21 +425,37 @@
     if (dot) { dot.className = 'card-status is-checking'; dot.setAttribute('aria-label', 'Checking…'); }
     statusState[id] = 'checking';
     var t = parseInt(card.getAttribute('data-timeout'), 10);
-    window.NodeDeckProbe.probeOne({ id: id, url: url, timeout: (t > 0 ? t : undefined) }, function (res) {
-      statusState[id] = res.state;
-      applyDot(card, res.state, res.latencyMs, res.ts);
-      if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
-      drawCardSparkline(card, idx);
-      updateServiceCount();
-      var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
-      syncKiosk(kioskName, kioskStatusFor(res.state));
-      if (window.NodeDeckAlerts) window.NodeDeckAlerts.check(kioskName, res.state);
-      if (window.NodeDeckNotify) window.NodeDeckNotify.onStatusChange(id, kioskName, res.state, res.latencyMs);
+    return new Promise(function (resolve) {
+      window.NodeDeckProbe.probeOne({ id: id, url: url, timeout: (t > 0 ? t : undefined) }, function (res) {
+        statusState[id] = res.state;
+        applyDot(card, res.state, res.latencyMs, res.ts);
+        if (streakTracker) streakTracker.record(id, res.state, res.ts, res.latencyMs);
+        markStaleHint(card, id, res.state);
+        if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
+        drawCardSparkline(card, idx);
+        updateServiceCount();
+        var kioskName = ((card.querySelector('.card-name') || {}).textContent || '').trim();
+        syncKiosk(kioskName, kioskStatusFor(res.state));
+        if (window.NodeDeckAlerts) window.NodeDeckAlerts.check(kioskName, res.state);
+        if (window.NodeDeckNotify) window.NodeDeckNotify.onStatusChange(id, kioskName, res.state, res.latencyMs);
+        resolve();
+      });
     });
   }
 
   function probeAll() {
-    gridCards.forEach(function (card, idx) { probeCard(card, idx); });
+    if (!window.NodeDeckProbe || typeof window.NodeDeckProbe.runPool !== 'function') {
+      gridCards.forEach(function (card, idx) { probeCard(card, idx); });
+      return Promise.resolve();
+    }
+    /* Issue #26: bounded concurrency instead of firing every card at once,
+       plus cycle timing fed into probe metrics for diagnosing slow cycles. */
+    var t0 = Date.now();
+    var jobs = gridCards.map(function (card, idx) { return { card: card, idx: idx }; });
+    return window.NodeDeckProbe.runPool(jobs, function (job) { return probeCard(job.card, job.idx); }, PROBE_CONCURRENCY)
+      .then(function () {
+        if (window.NodeDeckProbe.noteCycle) window.NodeDeckProbe.noteCycle(Date.now() - t0);
+      });
   }
 
   function drawCardSparkline(card, idx) {
@@ -434,14 +478,25 @@
     window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
   }
   function scheduleProbe() {
-    if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
     if (!window.NodeDeckProbe) return;
-    probeTimer = setInterval(probeAll, document.hidden ? PROBE_HIDDEN_MS : PROBE_FOCUSED_MS);
+    var base = document.hidden ? PROBE_HIDDEN_MS : PROBE_FOCUSED_MS;
+    var jitter = window.NodeDeckProbe.boundedJitter ? window.NodeDeckProbe.boundedJitter(base, PROBE_JITTER_FRACTION) : 0;
+    /* Issue #26: self-rescheduling timeout with bounded jitter — cycles drift
+       apart instead of synchronizing into request bursts. */
+    probeTimer = setTimeout(function () { probeAll(); scheduleProbe(); }, Math.max(1000, base + jitter));
   }
 
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) probeAll();
     scheduleProbe();
+  });
+
+  /* Issue #26: clean shutdown — cancel the pending cycle and abort/drain
+     in-flight probes when the page goes away. Idempotent inside probe.js. */
+  window.addEventListener('pagehide', function () {
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+    if (window.NodeDeckProbe && window.NodeDeckProbe.shutdown) window.NodeDeckProbe.shutdown();
   });
 
   assignCardIds();
