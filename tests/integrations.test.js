@@ -273,3 +273,40 @@ describe('migrateSettings', () => {
     expect(s.baseUrls).toEqual({ docker: 'http://docker.local' }); // ghost dropped
   });
 });
+
+/* ---------- session pairing token (issue #24): memory-only bearer ---------- */
+
+describe('session pairing token', () => {
+  it('agent-routed probes carry the Bearer token when one is set', async () => {
+    I.setSessionPairingToken('sekret');
+    let seen = null;
+    const fetchImpl = (url, init) => {
+      seen = init;
+      return Promise.resolve({ status: 200, json: () => Promise.resolve(genericOk) });
+    };
+    const settings = I.emptySettings();
+    settings.agentUrl = 'http://agent.local:8792';
+    const r = await I.probe('synology', settings, fetchImpl);
+    expect(r.state).toBe('degraded');
+    expect(seen && seen.headers && seen.headers.Authorization).toBe('Bearer sekret');
+    I.setSessionPairingToken('');
+  });
+  it('without a token no Authorization header is sent', async () => {
+    I.setSessionPairingToken('');
+    let seen = null;
+    const fetchImpl = (url, init) => {
+      seen = init;
+      return Promise.resolve({ status: 200, json: () => Promise.resolve(dockerAllUp) });
+    };
+    const settings = I.emptySettings();
+    settings.baseUrls = { docker: 'http://docker.local' };
+    await I.probe('docker', settings, fetchImpl);
+    expect(seen && seen.headers).toBeFalsy();
+  });
+  it('the token never lands in migrated/saved settings', () => {
+    I.setSessionPairingToken('sekret');
+    const s = I.migrateSettings({ agentUrl: 'http://agent.local:8792', pairingToken: 'sekret' });
+    expect(JSON.stringify(s)).not.toContain('sekret');
+    I.setSessionPairingToken('');
+  });
+});

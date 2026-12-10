@@ -35,4 +35,28 @@ function isRevoked(token, revokedList) {
   return revokedList.some(function (t) { return safeEqual(String(t), String(token)); });
 }
 
-module.exports = { safeEqual, validatePairingToken, isRevoked };
+/* Issue #24: exact-origin CORS policy. Pure so it is unit-testable.
+ * Returns { allowed, acao }:
+ *  - No allowlist configured: wildcard kept for compatibility (PR #23 interim).
+ *  - Allowlist configured:
+ *      missing Origin header (non-browser callers) -> allowed, advertise nothing
+ *      exact match -> allowed, acao echoes the CONFIGURED value, never the raw request
+ *      opaque 'null' origin (file:// pages) -> allowed only if 'null' is explicitly listed
+ *      anything else -> rejected; the request's Origin is never reflected */
+function resolveCorsOrigin(origin, allowedOrigins) {
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.length === 0) {
+    return { allowed: true, acao: '*' };
+  }
+  const list = allowedOrigins.map(function (o) { return String(o).trim(); });
+  if (origin == null || String(origin).trim() === '') return { allowed: true, acao: null };
+  const o = String(origin).trim();
+  if (o.toLowerCase() === 'null') {
+    return list.some(function (v) { return v.toLowerCase() === 'null'; })
+      ? { allowed: true, acao: 'null' }
+      : { allowed: false, acao: null };
+  }
+  const hit = list.find(function (v) { return v === o; });
+  return hit ? { allowed: true, acao: hit } : { allowed: false, acao: null };
+}
+
+module.exports = { safeEqual, validatePairingToken, isRevoked, resolveCorsOrigin };

@@ -10,11 +10,15 @@
  *   'blocked'     unreachable from the browser (CORS or network) — use the local agent
  *   'disabled'    not enabled by the user
  *
- * Security: credentials never appear in page source, URLs or localStorage.
- * Tokens live only in agent/config.json (gitignored); the browser talks to the
- * local agent, which injects them server-side. Base URLs are not secrets and
- * may be stored in localStorage.
- */
+* Security: credentials never appear in page source, URLs or localStorage.
+* Tokens live only in *** (gitignored); the browser talks to the
+* local agent, which injects them server-side. Base URLs are not secrets and
+* may be stored in localStorage.
+ *
+ * Issue #24: a pairing token typed into the admin panel stays in this page's
+ * memory only (never localStorage, never settings) and is sent to the local
+ * agent as "Authorization: Bearer <token>" on agent-routed probes.
+*/
 (function () {
   'use strict';
   var root = typeof window !== 'undefined' ? window : globalThis;
@@ -22,6 +26,8 @@
   var STORE_KEY = 'nodedeck.integrations.v1';
   var PROBE_TIMEOUT_MS = 6000;
   var MAX_DETAILS = 6;
+  /* Issue #24: session pairing token — memory only, discarded on reload. */
+  var sessionPairingToken = '';
 
   function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
   function str(v) { return v == null ? null : String(v); }
@@ -232,8 +238,12 @@
     }
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, PROBE_TIMEOUT_MS) : null;
+    /* Pairing: present the session token only when routing through the agent. */
+    var opts = {};
+    if (ctrl) opts.signal = ctrl.signal;
+    if (s.agentUrl && sessionPairingToken) opts.headers = { Authorization: 'Bearer ' + sessionPairingToken };
     return new Promise(function (resolve) {
-      f(url, ctrl ? { signal: ctrl.signal } : {}).then(function (res) {
+      f(url, opts).then(function (res) {
         if (timer) clearTimeout(timer);
         var bad = classify(res.status, null, false);
         if (bad) { result.state = bad.state; result.message = bad.message; resolve(result); return; }
@@ -335,10 +345,11 @@
         '</div>';
     }).join('');
     panel.innerHTML =
-      '<p class="admin-note" style="margin:0 0 12px">Integrations are optional and independent — a failing integration never breaks the dashboard. ' +
-      'Credentials are never stored here: tokens live only in the local agent\'s config (gitignored). Base URLs are not secrets.</p>' +
+      '<p>Credentials are never stored here: tokens live only in the local agent\'s config (gitignored). Base URLs are not secrets. ' +
+      'The pairing token you type below lives only in this page\'s memory and is discarded on reload.</p>' +
       '<div class="int-agent">' +
       '<label>Local agent URL <input type="text" data-role="agent" placeholder="http://127.0.0.1:8792" value="' + esc(settings.agentUrl) + '"></label>' +
+      '<label>Pairing token <input type="password" data-role="pairing" placeholder="session only — not saved" autocomplete="off"></label>' +
       '<span class="admin-note">Run <code>node agent/agent.js</code> on a host that can reach your services; the browser then never hits CORS walls or holds tokens.</span>' +
       '</div>' +
       '<div class="int-list">' + rows + '</div>';
@@ -347,6 +358,10 @@
     if (agentInput) agentInput.addEventListener('change', function () {
       settings.agentUrl = agentInput.value.trim();
       saveSettings(settings);
+    });
+    var pairingInput = panel.querySelector('[data-role="pairing"]');
+    if (pairingInput) pairingInput.addEventListener('change', function () {
+      sessionPairingToken = pairingInput.value.trim(); // memory only — never persisted
     });
     Array.prototype.slice.call(panel.querySelectorAll('.int-row')).forEach(function (row) {
       var id = row.getAttribute('data-int');
@@ -393,4 +408,5 @@
   NS.canDo = canDo;
   NS.requireCapability = requireCapability;
   NS.permissionsOf = permissionsOf;
+  NS.setSessionPairingToken = function (t) { sessionPairingToken = String(t == null ? '' : t).trim(); };
 })();

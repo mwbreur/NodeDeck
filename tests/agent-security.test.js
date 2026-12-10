@@ -35,4 +35,26 @@ describe('agent security (issue #18)', () => {
     expect(sec.isRevoked('tok3', ['tok1', 'tok2'])).toBe(false);
     expect(sec.isRevoked('tok1', null)).toBe(false);
   });
+
+  it('resolveCorsOrigin keeps the wildcard when no allowlist is configured', () => {
+    expect(sec.resolveCorsOrigin('http://evil.example', [])).toEqual({ allowed: true, acao: '*' });
+    expect(sec.resolveCorsOrigin('http://evil.example', null)).toEqual({ allowed: true, acao: '*' });
+  });
+
+  it('resolveCorsOrigin matches configured origins exactly', () => {
+    const list = ['http://deck.example:5173'];
+    expect(sec.resolveCorsOrigin('http://deck.example:5173', list)).toEqual({ allowed: true, acao: 'http://deck.example:5173' });
+    expect(sec.resolveCorsOrigin('http://evil.example', list)).toEqual({ allowed: false, acao: null });
+    expect(sec.resolveCorsOrigin('http://deck.example:5174', list)).toEqual({ allowed: false, acao: null });
+  });
+
+  it('resolveCorsOrigin lets header-less callers through without advertising ACAO', () => {
+    expect(sec.resolveCorsOrigin(undefined, ['http://deck.example:5173'])).toEqual({ allowed: true, acao: null });
+    expect(sec.resolveCorsOrigin('', ['http://deck.example:5173'])).toEqual({ allowed: true, acao: null });
+  });
+
+  it('resolveCorsOrigin treats opaque null origins as opt-in', () => {
+    expect(sec.resolveCorsOrigin('null', ['http://deck.example:5173'])).toEqual({ allowed: false, acao: null });
+    expect(sec.resolveCorsOrigin('null', ['null'])).toEqual({ allowed: true, acao: 'null' });
+  });
 });

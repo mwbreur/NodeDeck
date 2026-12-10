@@ -107,6 +107,31 @@ boundary that keeps adapters from over-reaching.
   present it as `Authorization: Bearer <token>`. Empty = open (backward compat).
   Revocation = remove/rotate the token and restart.
 
+### Agent origin allowlist & response bounds (issues #24/#25)
+
+- **`allowedOrigins`** (array, optional). Empty or absent keeps the interim
+  wildcard (`Access-Control-Allow-Origin: *`) for backward compatibility.
+  When set, only **exact** matches pass; every response carries `Vary: Origin`
+  and a rejected Origin gets 403 **without being reflected back**. Preflights
+  answer 204 advertising only `GET` and `Authorization`. An opaque `null`
+  origin (pages served from `file://`) passes **only** if `"null"` is listed
+  explicitly. Non-browser callers without an Origin header are unaffected.
+- **Remote access:** serve the dashboard page and the agent from the same
+  origin (reverse proxy), or list the page's exact origin(s) in
+  `allowedOrigins`. Do not expose the agent publicly while the wildcard is
+  still in effect.
+- **`maxResponseBytes`** (number, optional; default 1 MiB; per-integration
+  override `integrations.<id>.maxResponseBytes`). The bound is enforced
+  **while streaming**: chunked responses are cancelled as soon as they exceed
+  the limit, and an oversized `Content-Length` is rejected before the body is
+  read — a faulty or compromised upstream cannot make the agent buffer
+  unbounded memory. Oversized or failed upstreams surface as 502.
+- **Browser pairing:** the integrations panel accepts a pairing token typed
+  into the page. It lives only in that page's memory — never in localStorage,
+  never in settings — and is sent as `Authorization: Bearer <token>` on agent
+  probes. It is discarded on reload; retype it, or serve the page from the
+  same origin as the agent.
+
 ## Adding an integration
 
 1. Add a manifest entry in `integrations.js` (`INTEGRATIONS`).
