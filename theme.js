@@ -174,21 +174,21 @@
 
     var saveBtn = document.createElement('button');
     saveBtn.type = 'button';
+    saveBtn.className = 'admin-btn';
     saveBtn.textContent = 'Save theme';
     saveBtn.addEventListener('click', function () { saveTheme(current); });
 
     var exportBtn = document.createElement('button');
     exportBtn.type = 'button';
+    exportBtn.className = 'admin-btn ghost';
     exportBtn.textContent = 'Export';
     exportBtn.addEventListener('click', function () { downloadText('nodedeck-theme.json', exportTheme(current)); });
 
     var importInput = document.createElement('input');
     importInput.type = 'file';
     importInput.accept = '.json,application/json';
-    var importBtn = document.createElement('button');
-    importBtn.type = 'button';
-    importBtn.textContent = 'Import';
-    importBtn.addEventListener('click', function () {
+    importInput.hidden = true; // native picker hidden — the Import button drives it
+    importInput.addEventListener('change', function () {
       var f = importInput.files && importInput.files[0];
       if (!f) return;
       var reader = new FileReader();
@@ -200,10 +200,17 @@
         } catch { /* invalid theme file — ignore */ }
       };
       reader.readAsText(f);
+      importInput.value = ''; // allow re-importing the same file again
     });
+    var importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'admin-btn ghost';
+    importBtn.textContent = 'Import';
+    importBtn.addEventListener('click', function () { importInput.click(); });
 
     var resetBtn = document.createElement('button');
     resetBtn.type = 'button';
+    resetBtn.className = 'admin-btn ghost';
     resetBtn.textContent = 'Reset';
     resetBtn.addEventListener('click', function () {
       current = {};
