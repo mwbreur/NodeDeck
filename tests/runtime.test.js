@@ -7,18 +7,26 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 describe('runtime bootstrap contracts', () => {
+  // Issue #15 split the monolith into server modules; contracts now live in
+  // the module that owns each concern.
+  async function readServerModules(...names) {
+    return Promise.all(names.map((name) => readFile(new URL('../server/' + name, import.meta.url), 'utf8')));
+  }
+
   it('documents stable service identifiers and HTTP(S)-only endpoints', async () => {
-    const source = await readFile(new URL('../server/index.js', import.meta.url), 'utf8');
-    expect(source).toContain('Invalid service id');
-    expect(source).toContain("['http:', 'https:']");
-    expect(source).toContain('Duplicate service id');
-    expect(source).toContain('MAX_HISTORY_PER_SERVICE');
+    const [servicesModule, storeModule] = await readServerModules('services.js', 'store.js');
+    expect(servicesModule).toContain('Invalid service id');
+    expect(servicesModule).toContain("['http:', 'https:']");
+    expect(servicesModule).toContain('Duplicate service id');
+    expect(storeModule).toContain('MAX_HISTORY_PER_SERVICE');
   });
 
-  it('keeps the bootstrap API read-only', async () => {
-    const source = await readFile(new URL('../server/index.js', import.meta.url), 'utf8');
-    expect(source).toContain('This bootstrap API is read-only');
-    expect(source).toContain("req.method === 'GET' && parsed.pathname === '/api/v1/health'");
+  // Issue #17 adds backup/restore write ops; service configuration stays
+  // file-based, so the guidance message names the allowed surface.
+  it('limits the bootstrap API to reads plus backup/restore operations', async () => {
+    const [apiModule] = await readServerModules('api.js');
+    expect(apiModule).toContain('backup/restore operations');
+    expect(apiModule).toContain("req.method === 'GET' && parsed.pathname === '/api/v1/health'");
   });
 
   it('serves only public dashboard assets and implements HEAD without a body', async () => {

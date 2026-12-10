@@ -24,6 +24,15 @@ services:
     security_opt:
       - no-new-privileges:true
     init: true
+    deploy:
+      resources:
+        limits:
+          # Low-power footprint: the bootstrap runtime is a single Node process
+          # doing small HTTP probes plus SQLite writes. Half a CPU and 256M is
+          # ample headroom while keeping the stack polite on shared homelab
+          # hardware (Pi-class boxes). Compose v2 enforces these on `docker compose up`.
+          cpus: '0.50'
+          memory: 256M
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8097/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

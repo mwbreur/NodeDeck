@@ -46,6 +46,28 @@ jobs:
       - name: Build Docker image
         run: docker build -t nodedeck:ci .
 
+      - name: "Compose quick-start exercised"
+        run: |
+          cp config/services.example.json config/services.json
+          docker compose up -d --build --wait
+          # The example probe targets are unreachable in CI — fine, health stays
+          # ok; we only require the API up and the probe worker ready.
+          healthy=false
+          for attempt in 1 2 3 4 5 6; do
+            body=$(curl -fsS http://127.0.0.1:8097/api/v1/health || true)
+            if echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q '"workerReady":true'; then
+              healthy=true
+              break
+            fi
+            sleep 3
+          done
+          if [ "$healthy" != "true" ]; then
+            echo "Health endpoint did not report status ok + workerReady true"
+            docker compose logs nodedeck || true
+            exit 1
+          fi
+          docker compose down -v --remove-orphans
+
       - name: Upload smoke screenshot on failure
         if: failure()
         uses: actions/upload-artifact@v4
