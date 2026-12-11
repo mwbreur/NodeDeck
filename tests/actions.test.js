@@ -9,6 +9,8 @@ import { createActionRegistry, ActionError } from '../server/actions';
 // Issue #19 acceptance: server-side role enforcement, destructive-action
 // confirmation tokens (single use, TTL), audit records on success AND denial,
 // and metadata exposure without secrets.
+// Issue #27 acceptance: confirmations bound to exact parameters + actor,
+// atomic single-use consumption, explicit safe errors, redacted audit summaries.
 
 const BASE_MS = 1_700_000_000_000;
 
@@ -143,7 +145,7 @@ describe('destructive confirmation flow', () => {
     const prepared = env.registry.prepare(ADMIN, 'topology.purge_discovered', {});
     await env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token);
     await expect(env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token))
-      .rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED', status: 409 });
+      .rejects.toMatchObject({ code: 'CONFIRMATION_USED', status: 409 });
   });
 
   it('refuses an expired token', async () => {
@@ -151,7 +153,7 @@ describe('destructive confirmation flow', () => {
     const prepared = env.registry.prepare(ADMIN, 'topology.purge_discovered', {});
     env.advance(120001);
     await expect(env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token))
-      .rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED', status: 409 });
+      .rejects.toMatchObject({ code: 'CONFIRMATION_EXPIRED', status: 409 });
   });
 
   it('non-destructive prepare requires no confirmation', async () => {
@@ -187,5 +189,95 @@ describe('unknown actions and handler failures', () => {
       .rejects.toThrow('probe backend unavailable');
     const detail = JSON.parse(auditRows(env.db)[0].detail);
     expect(detail).toMatchObject({ outcome: 'error', reason: 'probe backend unavailable' });
+  });
+});
+
+describe('issue #27: confirmations bound to exact parameters and actor', () => {
+  it('rejects altered parameters after confirmation (digest mismatch)', async () => {
+    let executions = 0;
+    const env = withActions({
+      'vault.revoke': async (params) => { executions += 1; return { revoked: params.name }; }
+    });
+    const prepared = env.registry.prepare(ADMIN, 'vault.revoke', { name: 'prod-key' });
+    expect(prepared.paramsDigest).toMatch(/^[0-9a-f]{64}$/);
+    await expect(env.registry.execute(ADMIN, 'vault.revoke', { name: 'dev-key' }, prepared.token))
+      .rejects.toMatchObject({ code: 'CONFIRMATION_PARAM_MISMATCH', status: 409 });
+    expect(executions).toBe(0);
+    const detail = JSON.parse(auditRows(env.db)[0].detail);
+    expect(detail).toMatchObject({ outcome: 'denied', reason: 'CONFIRMATION_PARAM_MISMATCH' });
+  });
+
+  it('accepts the same payload with reordered keys (canonicalization)', async () => {
+    const env = withActions();
+    const prepared = env.registry.prepare(ADMIN, 'vault.revoke', { name: 'k', tier: 'high' });
+    const result = await env.registry.execute(ADMIN, 'vault.revoke', { tier: 'high', name: 'k' }, prepared.token);
+    expect(result).toEqual({ revoked: 'k' });
+  });
+
+  it('rejects a confirmation used by a different account', async () => {
+    let executions = 0;
+    const env = withActions({
+      'topology.purge_discovered': async () => { executions += 1; return { purged: 2 }; }
+    });
+    const otherAdmin = { username: 'mallory', role: 'admin' };
+    const prepared = env.registry.prepare(ADMIN, 'topology.purge_discovered', {});
+    await expect(env.registry.execute(otherAdmin, 'topology.purge_discovered', {}, prepared.token))
+      .rejects.toMatchObject({ code: 'CONFIRMATION_ACTOR_MISMATCH', status: 409 });
+    expect(executions).toBe(0);
+    // The impersonation attempt must not burn the legitimate owner's token.
+    const result = await env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token);
+    expect(result).toEqual({ purged: 2 });
+    expect(executions).toBe(1);
+  });
+
+  it('rejects an unknown confirmation token explicitly', async () => {
+    const env = withActions();
+    await expect(env.registry.execute(ADMIN, 'topology.purge_discovered', {}, 'f'.repeat(64)))
+      .rejects.toMatchObject({ code: 'CONFIRMATION_UNKNOWN', status: 409 });
+    expect(JSON.parse(auditRows(env.db)[0].detail)).toMatchObject({
+      outcome: 'denied', reason: 'CONFIRMATION_UNKNOWN'
+    });
+  });
+
+  it('rejects a token minted for a different action', async () => {
+    const env = withActions();
+    const prepared = env.registry.prepare(ADMIN, 'vault.revoke', {});
+    await expect(env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token))
+      .rejects.toMatchObject({ code: 'CONFIRMATION_MISMATCH', status: 409 });
+  });
+
+  it('concurrent replays execute the handler at most once', async () => {
+    let executions = 0;
+    const env = withActions({
+      'topology.purge_discovered': async () => {
+        executions += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { purged: 2 };
+      }
+    });
+    const prepared = env.registry.prepare(ADMIN, 'topology.purge_discovered', {});
+    const attempts = await Promise.allSettled([
+      env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token),
+      env.registry.execute(ADMIN, 'topology.purge_discovered', {}, prepared.token)
+    ]);
+    expect(executions).toBe(1);
+    expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(1);
+    expect(attempts.find((a) => a.status === 'rejected').reason)
+      .toMatchObject({ code: 'CONFIRMATION_USED', status: 409 });
+  });
+
+  it('success executes the confirmed payload and audits a redacted summary', async () => {
+    const env = withActions();
+    const params = { name: 'legacy-key', api_token: 'super-secret-value' };
+    const prepared = env.registry.prepare(ADMIN, 'vault.revoke', params, { ip: '203.0.113.5' });
+    const result = await env.registry.execute(ADMIN, 'vault.revoke', params, prepared.token, { ip: '203.0.113.5' });
+    expect(result).toEqual({ revoked: 'legacy-key' });
+    const row = auditRows(env.db)[0];
+    const detail = JSON.parse(row.detail);
+    expect(detail).toMatchObject({ outcome: 'ok', destructive: true });
+    expect(detail.paramsSummary.name).toBe('legacy-key');
+    expect(detail.paramsSummary.api_token).toBe('[redacted]');
+    expect(detail.confirmationDigest).toBe(prepared.paramsDigest);
+    expect(row.detail).not.toContain('super-secret-value');
   });
 });
