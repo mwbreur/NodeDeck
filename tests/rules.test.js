@@ -23,13 +23,13 @@ afterEach(() => {
 
 let sampleCounter = 0;
 
-function withRules() {
+function withRules(overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'nodedeck-rules-'));
   const db = openDatabase(dir);
   runMigrations(db, MIGRATIONS);
   let clock = BASE_MS;
   const samples = new Map(); // serviceId -> ordered sample array
-  const audit = createAudit({ db, now: () => clock });
+  const audit = 'audit' in overrides ? overrides.audit : createAudit({ db, now: () => clock });
   const engine = createRuleEngine({
     db,
     audit,
@@ -166,6 +166,46 @@ describe('rule CRUD', () => {
       expect(error.code).toBe('NOT_FOUND');
       expect(error.status).toBe(404);
     }
+  });
+});
+
+describe('issue #28: rule firings pair atomically with audit records', () => {
+  it('rolls back the firing when audit persistence fails', () => {
+    const env = withRules({ audit: { record() { throw new Error('disk full'); } } });
+    env.engine.createRule({ name: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    env.push('alpha', { latencyMs: 800 });
+    let caught = null;
+    try { env.engine.evaluate(); } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(RuleError);
+    expect(caught.code).toBe('AUDIT_WRITE_FAILED');
+    expect(caught.status).toBe(503);
+    expect(env.firings()).toBe(0);
+    expect(env.auditRows()).toHaveLength(0);
+  });
+
+  it('persists firings but reports degraded state when no audit service is wired', () => {
+    const env = withRules({ audit: null });
+    env.engine.createRule({ name: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    env.push('alpha', { latencyMs: 800 });
+    const results = env.engine.evaluate();
+    expect(results).toHaveLength(1);
+    expect(env.firings()).toBe(1);
+    expect(env.auditRows()).toHaveLength(0);
+    expect(env.engine.auditStatus()).toEqual({ mode: 'unavailable', degradedFirings: 1 });
+  });
+
+  it('a firing never exists without its audit record (actor system, redacted detail)', () => {
+    const env = withRules();
+    const rule = env.engine.createRule({ name: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    env.push('alpha', { latencyMs: 800 });
+    env.engine.evaluate();
+    expect(env.firings()).toBe(1);
+    const rows = env.auditRows();
+    expect(rows).toHaveLength(env.firings());
+    expect(rows[0]).toMatchObject({ actor: 'system', action: 'rule.fired', target: rule.id });
+    expect(JSON.parse(rows[0].detail)).toMatchObject({
+      ruleName: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500
+    });
   });
 });
 

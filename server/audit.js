@@ -3,6 +3,15 @@
 // Append-only audit log for NodeDeck (issue #16). Details are redacted before
 // storage so credentials can never leak into the log, and serialized details
 // are capped so one noisy event cannot bloat the table.
+//
+// Persistence contract (issue #28): record() throws when the INSERT fails.
+// Consumers (the action registry and the rule engine) treat that as an
+// explicit failure rather than silently pretending logging succeeded:
+// security-sensitive operations fail closed, and subsystems that were not
+// injected with this service at startup report an observable degraded state
+// instead of dropping events quietly. Redaction and the detail-size cap below
+// are shared by every subsystem so secret values and oversized payloads can
+// never leak into or bloat the log.
 
 const SENSITIVE_KEY_PATTERN = /pass|secret|token|key|credential|auth/i;
 const DETAIL_MAX_CHARS = 2000;

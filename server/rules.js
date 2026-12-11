@@ -6,6 +6,14 @@
 // stays decoupled from the store. A dry-run evaluation computes would-fire
 // results WITHOUT inserting firings and WITHOUT audit records; a real
 // evaluation persists firings and audits each firing as actor 'system'.
+//
+// Issue #28: each firing is paired atomically with its rule-fired audit record
+// (actor 'system', rule id target, ISO timestamp, redacted detail via the
+// shared audit service). When the service is wired, an audit persistence
+// failure fails closed: the firing insert is rolled back and evaluate() raises
+// AUDIT_WRITE_FAILED (503), so a firing can never exist without its audit
+// record. When no service was injected at startup, firings still persist but
+// the engine reports an observable degraded state via auditStatus().
 // Dedupe (issue #29): firings are unique per (rule_id, service_id, sample_id),
 // enforced by a unique index (schema v4). Each service keeps an independent
 // dedupe cursor, inserts are idempotent (a uniqueness conflict means the
@@ -124,6 +132,13 @@ function createRuleEngine(deps) {
     audit = null,
     now = () => Date.now()
   } = deps;
+
+  // Issue #28 bookkeeping: firings persisted while no audit service is injected.
+  let degradedFirings = 0;
+
+  function auditStatus() {
+    return { mode: audit ? 'ok' : 'unavailable', degradedFirings };
+  }
 
   function isoTime(ms) {
     return new Date(ms).toISOString();
@@ -302,23 +317,48 @@ function createRuleEngine(deps) {
           // Idempotent insert (issue #29): the unique index makes a repeated
           // evaluation a no-op; a conflict means "already processed", so no
           // duplicate firing and no duplicate audit record.
-          const inserted = db.prepare(
-            'INSERT OR IGNORE INTO rule_firings (rule_id, fired_at, sample_id, service_id, detail) ' +
-            'VALUES (?, ?, ?, ?, ?)'
-          ).run(rule.id, isoTime(now()), sample.id, target, JSON.stringify({
-            metric: rule.metric,
-            operator: rule.operator,
-            threshold: rule.threshold,
-            sampleId: sample.id,
-            serviceId: target
-          }));
-          if (inserted.changes > 0 && audit) {
-            audit.record({
-              actor: 'system',
-              action: 'rule.fired',
-              target: rule.id,
-              detail: { metric: rule.metric, operator: rule.operator, threshold: rule.threshold, sampleId: sample.id }
-            });
+          // Issue #28 pairing: the idempotent insert and its audit record live
+          // inside one transaction, so an audit persistence failure rolls the
+          // firing back (fail closed) instead of silently pretending the event
+          // was logged. Without an injected service the firing persists but
+          // degradedFirings is counted so auditStatus() shows degradation.
+          db.exec('BEGIN');
+          try {
+            const inserted = db.prepare(
+              'INSERT OR IGNORE INTO rule_firings (rule_id, fired_at, sample_id, service_id, detail) ' +
+              'VALUES (?, ?, ?, ?, ?)'
+            ).run(rule.id, isoTime(now()), sample.id, target, JSON.stringify({
+              metric: rule.metric,
+              operator: rule.operator,
+              threshold: rule.threshold,
+              sampleId: sample.id,
+              serviceId: target
+            }));
+            if (inserted.changes > 0) {
+              if (audit) {
+                audit.record({
+                  actor: 'system',
+                  action: 'rule.fired',
+                  target: rule.id,
+                  detail: {
+                    ruleName: rule.name,
+                    metric: rule.metric,
+                    operator: rule.operator,
+                    threshold: rule.threshold,
+                    sampleId: sample.id,
+                    serviceId: target
+                  }
+                });
+              } else {
+                degradedFirings += 1;
+              }
+            }
+            db.exec('COMMIT');
+          } catch (error) {
+            try { db.exec('ROLLBACK'); } catch { /* best effort */ }
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new RuleError('AUDIT_WRITE_FAILED',
+              'Audit persistence failed for rule firing ' + rule.id + '; firing rolled back: ' + reason, 503);
           }
         }
       }
@@ -326,7 +366,7 @@ function createRuleEngine(deps) {
     return results;
   }
 
-  return { listRules, createRule, updateRule, deleteRule, evaluate };
+  return { listRules, createRule, updateRule, deleteRule, evaluate, auditStatus };
 }
 
 module.exports = { createRuleEngine, RuleError, METRICS, OPERATORS };

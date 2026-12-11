@@ -13,6 +13,16 @@
 // and unknown confirmations are rejected with explicit safe errors. Secret
 // parameter values are never logged: audits carry a redacted summary built with
 // the shared redaction helper from server/audit.js.
+//
+// Issue #28: every event class is written to the shared audit service injected
+// at construction - action requested (prepare), confirmation required
+// (destructive prepare), confirmation rejected / execution succeeded / failed
+// (execute). The failure policy is explicit: when the service is wired, a
+// persistence failure fails closed (AUDIT_WRITE_FAILED, 503) instead of
+// silently pretending logging succeeded; when no service was injected,
+// destructive operations refuse outright (AUDIT_UNAVAILABLE, 503) and
+// non-destructive events are skipped but counted, surfacing an observable
+// degraded state via auditStatus().
 
 const crypto = require('node:crypto');
 const { redactDetail } = require('./audit');
@@ -133,6 +143,13 @@ function createActionRegistry(deps) {
   // Pruned lazily on prepare(); consumed atomically on execute.
   const pendingConfirmations = new Map();
 
+  // Issue #28 bookkeeping: writes skipped while no audit service is injected.
+  let degradedWrites = 0;
+
+  function auditStatus() {
+    return { mode: audit ? 'ok' : 'unavailable', degradedWrites };
+  }
+
   function isoTime(ms) {
     return new Date(ms).toISOString();
   }
@@ -143,15 +160,38 @@ function createActionRegistry(deps) {
     }
   }
 
+  // Issue #28: single choke point for audit writes. With the service wired, a
+  // persistence failure is explicit and fail-closed (never silent). Without it,
+  // security-sensitive callers have already refused via requireAuditForSensitive,
+  // so any remaining skip belongs to a non-sensitive event and is counted so
+  // auditStatus() surfaces the degraded state.
   function auditEvent(actionId, account, detail, ip) {
-    if (!audit) return;
-    audit.record({
-      actor: account && account.username ? account.username : null,
-      action: 'action.' + actionId,
-      target: actionId,
-      detail,
-      ip: ip != null ? ip : null
-    });
+    if (!audit) {
+      degradedWrites += 1;
+      return null;
+    }
+    try {
+      return audit.record({
+        actor: account && account.username ? account.username : null,
+        action: 'action.' + actionId,
+        target: actionId,
+        detail,
+        ip: ip != null ? ip : null
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new ActionError('AUDIT_WRITE_FAILED',
+        'Audit persistence failed for action ' + actionId + ': ' + reason, 503);
+    }
+  }
+
+  // Fail-closed gate (issue #28): destructive actions are security-sensitive;
+  // they must not run unless their outcomes can be recorded.
+  function requireAuditForSensitive(meta) {
+    if (meta.destructive && !audit) {
+      throw new ActionError('AUDIT_UNAVAILABLE',
+        'Audit service is not wired; destructive action ' + meta.id + ' fails closed.', 503);
+    }
   }
 
   function requireRole(account, meta, ip) {
@@ -191,7 +231,18 @@ function createActionRegistry(deps) {
       throw new ActionError('NOT_FOUND', 'Unknown action: ' + id, 404);
     }
     requireRole(account, meta, options.ip);
+    requireAuditForSensitive(meta);
+    const paramsSummary = redactDetail(params);
     if (!meta.destructive) {
+      // Event class "action requested" (issue #28), recorded before serving.
+      auditEvent(id, account, {
+        outcome: 'requested',
+        actionId: id,
+        capability: meta.capability,
+        destructive: false,
+        requiresConfirmation: false,
+        paramsSummary
+      }, options.ip);
       return { actionId: id, requiresConfirmation: false, token: null, paramsDigest: null, expiresAt: null };
     }
     const timestamp = now();
@@ -210,6 +261,18 @@ function createActionRegistry(deps) {
       status: 'pending',
       consumedAt: null
     });
+    // Event class "confirmation required" (issue #28): the record was minted.
+    // The token itself is never logged - only its binding digest and expiry.
+    auditEvent(id, account, {
+      outcome: 'confirmation_required',
+      actionId: id,
+      capability: meta.capability,
+      destructive: true,
+      requiresConfirmation: true,
+      paramsDigest: digest,
+      expiresAt: isoTime(expiresAt),
+      paramsSummary
+    }, options.ip);
     return {
       actionId: id,
       requiresConfirmation: true,
@@ -278,6 +341,7 @@ function createActionRegistry(deps) {
       throw new ActionError('NOT_FOUND', 'Unknown action: ' + id, 404);
     }
     requireRole(account, meta, options.ip);
+    requireAuditForSensitive(meta);
 
     let confirmation = null;
     if (meta.destructive) {
@@ -320,7 +384,7 @@ function createActionRegistry(deps) {
     }
   }
 
-  return { list, get, prepare, execute };
+  return { list, get, prepare, execute, auditStatus };
 }
 
 module.exports = { createActionRegistry, ActionError, DECLARED_ACTIONS, DEFAULT_CONFIRM_TTL_MS };

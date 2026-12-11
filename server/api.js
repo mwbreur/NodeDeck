@@ -591,7 +591,10 @@ function createApiRouter(deps) {
 
     // --- Declared actions: list / get / prepare / execute ---
     // Role enforcement lives in the registry itself (per-action roles, confirm
-    // tokens, audit on execute), so this layer only requires a session.
+    // tokens). Issue #28: the registry writes every event class to the shared
+    // audit service injected into it at startup; audit-persistence failures
+    // surface as typed 503 errors (AUDIT_UNAVAILABLE / AUDIT_WRITE_FAILED)
+    // which moduleStatus maps below, so this layer only requires a session.
     if (namespace === 'actions') {
       if (!deps.actions) {
         sendJson(res, 404, { error: 'Action endpoints are not wired' });
