@@ -9,7 +9,10 @@ const MAX_PARALLEL_PROBES = 8;
 const TICK_MS = 5_000;
 
 function createScheduler(options) {
-  const { store, probeFn, tickMs = TICK_MS, batchSize = MAX_PARALLEL_PROBES } = options;
+  // Issue #30: onCycleComplete(serviceIds) runs after each probe cycle with
+  // the ids whose samples were persisted; its failures are contained here so
+  // rule evaluation/notification problems never kill probe scheduling.
+  const { store, probeFn, tickMs = TICK_MS, batchSize = MAX_PARALLEL_PROBES, onCycleComplete = null } = options;
   let services = [];
   let timer = null;
   // Readiness lifecycle: idle -> starting -> ready -> stopped.
@@ -19,6 +22,7 @@ function createScheduler(options) {
   let activeController = null;
   let inFlight = 0;
   let failures = 0;
+  let postCycleFailures = 0;
   let cycles = 0;
   let lastCycleMs = null;
   let lastCycleAt = null;
@@ -38,6 +42,9 @@ function createScheduler(options) {
     try {
       const latest = store.latestSamples();
       const due = services.filter((service) => isDue(service, latest));
+      // Issue #30: collect the services whose samples were persisted this
+      // cycle so the post-cycle hook evaluates only affected services.
+      const recordedServiceIds = [];
       // Keep probes concurrent enough for larger dashboards without allowing an
       // unbounded fan-out against the monitored network.
       for (let i = 0; i < due.length; i += batchSize) {
@@ -47,6 +54,7 @@ function createScheduler(options) {
           try {
             const sample = await probeFn(service, controller.signal);
             store.recordSample(service.id, sample);
+            recordedServiceIds.push(service.id);
           } catch (error) {
             failures += 1;
             console.error('[NodeDeck] probe failed:', service.id + ':', error.message);
@@ -54,6 +62,16 @@ function createScheduler(options) {
             inFlight -= 1;
           }
         }));
+      }
+      // Issue #30 isolation: a rule-evaluation or notification failure must
+      // never terminate probe scheduling — contain it and count it.
+      if (typeof onCycleComplete === 'function' && recordedServiceIds.length > 0) {
+        try {
+          await onCycleComplete(recordedServiceIds);
+        } catch (error) {
+          postCycleFailures += 1;
+          console.error('[NodeDeck] post-cycle rule evaluation failed:', error.message);
+        }
       }
       cycles += 1;
       lastCycleMs = Date.now() - startedAt;
@@ -98,7 +116,8 @@ function createScheduler(options) {
       lastCycleMs,
       lastCycleAt,
       inFlight,
-      failures
+      failures,
+      postCycleFailures
     };
   }
 

@@ -641,6 +641,48 @@ function createApiRouter(deps) {
         sendJson(res, 200, result);
         return;
       }
+      // Issue #30: test-fire a single rule — would-fire results including
+      // suppression reasons, computed WITHOUT firings or deliveries.
+      if (sub === 'test-fire' && method === 'POST' && segments[5]) {
+        if (!allowOperator()) return;
+        const known = deps.rules.listRules().some((r) => r.id === segments[5]);
+        if (!known) {
+          sendJson(res, 404, { error: 'Unknown rule' });
+          return;
+        }
+        const results = deps.rules.evaluate({ dryRun: true })
+          .filter((entry) => entry.ruleId === segments[5]);
+        audit('rule.test_fire', segments[5], {});
+        sendJson(res, 200, { ruleId: segments[5], results });
+        return;
+      }
+      // Issue #30: outbox dead-letter visibility + manual requeue. Placed
+      // before the generic rule-list shortcut so /api/rules/outbox is not
+      // swallowed by it.
+      if (sub === 'outbox') {
+        if (!deps.outbox) {
+          sendJson(res, 404, { error: 'Outbox endpoints are not wired' });
+          return;
+        }
+        if (method === 'GET') {
+          if (!allowOperator()) return;
+          sendJson(res, 200, { stats: deps.outbox.stats(), recent: deps.outbox.listRecent(50) });
+          return;
+        }
+        if (method === 'POST' && segments[5] && segments[6] === 'requeue') {
+          if (!allowOperator()) return;
+          const result = deps.outbox.requeue(Number(segments[5]));
+          if (!result) {
+            sendJson(res, 404, { error: 'Unknown outbox row' });
+            return;
+          }
+          audit('outbox.requeue', segments[5], result);
+          sendJson(res, 200, result);
+          return;
+        }
+        sendJson(res, 404, { error: 'Unknown outbox endpoint' });
+        return;
+      }
       if (readOnly && !segments[5]) {
         sendJson(res, 200, { rules: deps.rules.listRules() });
         return;

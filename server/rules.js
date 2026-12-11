@@ -28,6 +28,14 @@ const METRICS = ['state', 'latency_ms', 'status_code'];
 const OPERATORS = ['eq', 'ne', 'gt', 'lt', 'changed'];
 const NAME_MAX_LENGTH = 128;
 const DEFAULT_ACTION = 'notify';
+// Issue #30: the action field is a typed, allowlisted reference — arbitrary
+// shell/host command execution stays out of scope. Delivery channels are
+// restricted to names the notifier registry actually implements.
+const ACTION_ALLOWLIST = ['notify'];
+const CHANNEL_ALLOWLIST = ['log', 'webhook'];
+const COOLDOWN_MAX_MS = 86400000;
+const RATE_LIMIT_MAX_PER_MIN = 1000;
+const WEBHOOK_URL_MAX_CHARS = 2000;
 
 class RuleError extends Error {
   constructor(code, message, status = 500) {
@@ -39,6 +47,9 @@ class RuleError extends Error {
 }
 
 function toRule(row) {
+  let parsed;
+  try { parsed = JSON.parse(row.params); } catch { parsed = {}; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = {};
   return {
     id: row.id,
     name: row.name,
@@ -48,6 +59,13 @@ function toRule(row) {
     threshold: row.threshold,
     action: row.action,
     params: row.params,
+    delivery: {
+      channel: typeof parsed.channel === 'string' ? parsed.channel : 'log',
+      url: typeof parsed.url === 'string' ? parsed.url : null,
+      cooldownMs: Number.isInteger(parsed.cooldown_ms) ? parsed.cooldown_ms : 0,
+      rateLimitPerMin: Number.isInteger(parsed.rate_limit_per_min) ? parsed.rate_limit_per_min : 0,
+      quietHours: parsed.quiet_hours && typeof parsed.quiet_hours === 'object' ? parsed.quiet_hours : null
+    },
     enabled: !!row.enabled,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -56,6 +74,32 @@ function toRule(row) {
 
 function invalid(message) {
   throw new RuleError('INVALID_RULE', message, 400);
+}
+
+function normalizeBoundedInt(value, min, max, label) {
+  if (value === undefined || value === null) return 0;
+  const num = Number(value);
+  if (!Number.isInteger(num) || num < min || num > max) {
+    invalid(label + ' must be an integer between ' + min + ' and ' + max + '.');
+  }
+  return num;
+}
+
+// Quiet hours mirror the browser NodeDeckNotify window semantics: [start, end)
+// on local hours, wrapping midnight when start > end; absent/disabled = null.
+function normalizeQuietHours(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    invalid('params.quiet_hours must be an object or null.');
+  }
+  if (!value.enabled) return null;
+  const startHour = Number(value.startHour);
+  const endHour = Number(value.endHour);
+  if (!Number.isInteger(startHour) || startHour < 0 || startHour > 23 ||
+      !Number.isInteger(endHour) || endHour < 0 || endHour > 23) {
+    invalid('params.quiet_hours needs startHour/endHour integers between 0 and 23.');
+  }
+  return { enabled: true, startHour, endHour };
 }
 
 // Metric/operator/threshold coherence:
@@ -107,10 +151,37 @@ function validateSpec(spec) {
   }
 
   const action = typeof spec.action === 'string' && spec.action.trim() !== '' ? spec.action.trim() : DEFAULT_ACTION;
-  const params = spec.params !== undefined ? spec.params : {};
-  if (typeof params !== 'object' || Array.isArray(params)) invalid('params must be an object.');
-  const enabled = spec.enabled === undefined ? true : !!spec.enabled;
+  if (!ACTION_ALLOWLIST.includes(action)) {
+    invalid('Action must be one of: ' + ACTION_ALLOWLIST.join(', ') + '. Arbitrary command actions are out of scope.');
+  }
+  const rawParams = spec.params !== undefined ? spec.params : {};
+  if (typeof rawParams !== 'object' || Array.isArray(rawParams)) invalid('params must be an object.');
 
+  // Issue #30: typed delivery parameters, validated at save time and stored
+  // inside the params JSON column (event_rules schema unchanged).
+  const channel = rawParams.channel === undefined ? 'log' : rawParams.channel;
+  if (!CHANNEL_ALLOWLIST.includes(channel)) {
+    invalid('params.channel must be one of: ' + CHANNEL_ALLOWLIST.join(', ') + '.');
+  }
+  let url = null;
+  if (channel === 'webhook') {
+    url = typeof rawParams.url === 'string' ? rawParams.url.trim() : '';
+    if (!/^https?:\/\//.test(url)) {
+      invalid('Webhook rules require params.url starting with http:// or https://.');
+    }
+    if (url.length > WEBHOOK_URL_MAX_CHARS) {
+      invalid('params.url must be at most ' + WEBHOOK_URL_MAX_CHARS + ' characters.');
+    }
+  }
+  const cooldownMs = normalizeBoundedInt(rawParams.cooldown_ms, 0, COOLDOWN_MAX_MS, 'params.cooldown_ms');
+  const rateLimitPerMin = normalizeBoundedInt(rawParams.rate_limit_per_min, 0, RATE_LIMIT_MAX_PER_MIN, 'params.rate_limit_per_min');
+  const quietHours = normalizeQuietHours(rawParams.quiet_hours);
+
+  const normalizedParams = { channel, cooldown_ms: cooldownMs, rate_limit_per_min: rateLimitPerMin };
+  if (url != null) normalizedParams.url = url;
+  if (quietHours != null) normalizedParams.quiet_hours = quietHours;
+
+  const enabled = spec.enabled === undefined ? true : !!spec.enabled;
   return {
     name,
     metric,
@@ -118,7 +189,7 @@ function validateSpec(spec) {
     operator,
     threshold,
     action,
-    params: JSON.stringify(params),
+    params: JSON.stringify(normalizedParams),
     enabled: enabled ? 1 : 0
   };
 }
@@ -130,18 +201,74 @@ function createRuleEngine(deps) {
     getLastTwoSamples,
     listServices = null,
     audit = null,
+    outbox = null,
     now = () => Date.now()
   } = deps;
-
   // Issue #28 bookkeeping: firings persisted while no audit service is injected.
   let degradedFirings = 0;
-
+  // Issue #30 bookkeeping: firings persisted while no outbox is injected —
+  // side effects degrade observably instead of silently vanishing.
+  let sideEffectDegraded = 0;
   function auditStatus() {
-    return { mode: audit ? 'ok' : 'unavailable', degradedFirings };
+    return {
+      mode: audit ? 'ok' : 'unavailable',
+      degradedFirings,
+      sideEffectMode: outbox ? 'ok' : 'unavailable',
+      sideEffectDegraded
+    };
   }
 
   function isoTime(ms) {
     return new Date(ms).toISOString();
+  }
+
+  // Issue #30: parse a rule's params JSON tolerantly (legacy rows may hold
+  // arbitrary shapes from before typed-parameter validation existed).
+  function parseParams(rule) {
+    try {
+      const parsed = JSON.parse(rule.params);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  // Quiet-hours window on LOCAL hours, mirroring the browser NodeDeckNotify
+  // policy: [start, end), wrapping midnight when start > end.
+  function inQuietHours(quiet, ms) {
+    const hour = new Date(ms).getHours();
+    if (quiet.startHour === quiet.endHour) return false;
+    if (quiet.startHour < quiet.endHour) return hour >= quiet.startHour && hour < quiet.endHour;
+    return hour >= quiet.startHour || hour < quiet.endHour;
+  }
+
+  // Why a matching firing is held back: cooldown, per-minute rate limit or
+  // quiet hours. null means the firing may proceed. Gates read persisted
+  // state, so they survive restarts and stay per-service independent.
+  function gateReason(rule, serviceId) {
+    const params = parseParams(rule);
+    const cooldownMs = Number.isInteger(params.cooldown_ms) ? params.cooldown_ms : 0;
+    if (cooldownMs > 0) {
+      const last = db.prepare(
+        'SELECT MAX(fired_at) AS last FROM rule_firings WHERE rule_id = ? AND service_id = ?'
+      ).get(rule.id, serviceId);
+      if (last && last.last) {
+        const lastMs = Date.parse(last.last);
+        if (Number.isFinite(lastMs) && now() - lastMs < cooldownMs) return 'cooldown';
+      }
+    }
+    const rateLimit = Number.isInteger(params.rate_limit_per_min) ? params.rate_limit_per_min : 0;
+    if (rateLimit > 0) {
+      const recent = db.prepare(
+        'SELECT COUNT(*) AS count FROM rule_firings WHERE rule_id = ? AND fired_at >= ?'
+      ).get(rule.id, isoTime(now() - 60000)).count;
+      if (recent >= rateLimit) return 'rate_limited';
+    }
+    const quiet = params.quiet_hours;
+    if (quiet && typeof quiet === 'object' && quiet.enabled && inQuietHours(quiet, now())) {
+      return 'quiet_hours';
+    }
+    return null;
   }
 
   function getRule(id) {
@@ -280,11 +407,14 @@ function createRuleEngine(deps) {
   }
 
   // Returns one result per evaluated rule/service candidate:
-  // { ruleId, ruleName, serviceId, sampleId, metric, operator, threshold, fires }.
+  // { ruleId, ruleName, serviceId, sampleId, metric, operator, threshold, fires, suppressed }.
   // dryRun:true computes would-fire results without persisting or auditing.
-  function evaluate({ dryRun = false, serviceId = null } = {}) {
+  // Issue #30: serviceIds scopes evaluation to the services probed in the
+  // just-completed cycle ("evaluate only affected services/samples"), so the
+  // post-cycle hook never re-scans untouched services.
+  function evaluate({ dryRun = false, serviceId = null, serviceIds = null } = {}) {
     const rules = db.prepare('SELECT * FROM event_rules WHERE enabled = 1 ORDER BY created_at, id').all();
-    const targets = resolveTargets(serviceId);
+    const targets = Array.isArray(serviceIds) && serviceIds.length > 0 ? serviceIds : resolveTargets(serviceId);
     const results = [];
     for (const rule of rules) {
       for (const target of targets) {
@@ -303,6 +433,9 @@ function createRuleEngine(deps) {
           }
         }
         const fires = ruleMatches(rule, sample, previous);
+        // Issue #30 gates: a match may still be held back by cooldown, rate
+        // limit or quiet hours; the result reports the suppression reason.
+        const suppressed = fires ? gateReason(rule, target) : null;
         results.push({
           ruleId: rule.id,
           ruleName: rule.name,
@@ -311,9 +444,10 @@ function createRuleEngine(deps) {
           metric: rule.metric,
           operator: rule.operator,
           threshold: rule.threshold,
-          fires
+          fires,
+          suppressed
         });
-        if (fires && !dryRun) {
+        if (fires && suppressed == null && !dryRun) {
           // Idempotent insert (issue #29): the unique index makes a repeated
           // evaluation a no-op; a conflict means "already processed", so no
           // duplicate firing and no duplicate audit record.
@@ -351,6 +485,40 @@ function createRuleEngine(deps) {
                 });
               } else {
                 degradedFirings += 1;
+              }
+              // Issue #30: the notification side effect is enqueued into the
+              // outbox inside the SAME transaction as the firing. Enqueue is
+              // idempotent per (firing, channel), so replays never duplicate
+              // deliveries; an enqueue failure degrades observably instead of
+              // rolling back a valid firing.
+              if (outbox) {
+                try {
+                  const params = parseParams(rule);
+                  const firingId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+                  outbox.enqueue({
+                    firingId,
+                    ruleId: rule.id,
+                    serviceId: target,
+                    channel: typeof params.channel === 'string' && CHANNEL_ALLOWLIST.includes(params.channel)
+                      ? params.channel : 'log',
+                    payload: {
+                      url: typeof params.url === 'string' ? params.url : null,
+                      body: {
+                        ruleName: rule.name,
+                        metric: rule.metric,
+                        operator: rule.operator,
+                        threshold: rule.threshold,
+                        serviceId: target,
+                        sampleId: sample.id,
+                        firedAt: isoTime(now())
+                      }
+                    }
+                  });
+                } catch {
+                  sideEffectDegraded += 1;
+                }
+              } else {
+                sideEffectDegraded += 1;
               }
             }
             db.exec('COMMIT');

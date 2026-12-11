@@ -167,10 +167,38 @@ const MIGRATIONS = [
         'SELECT MIN(id) FROM rule_firings WHERE sample_id IS NOT NULL ' +
         'GROUP BY rule_id, service_id, sample_id)'
       );
+     db.exec(
+       'CREATE UNIQUE INDEX idx_firings_rule_service_sample ' +
+       'ON rule_firings (rule_id, service_id, sample_id)'
+     );
+    }
+  },
+  {
+    // Issue #30: outbox/dispatch queue separating rule side effects from
+    // condition evaluation. A firing enqueues delivery rows here; a dispatcher
+    // drains them with bounded attempts, exponential backoff and dead-letter
+    // visibility. The unique (firing, channel) index makes enqueue idempotent,
+    // so retries and repeated evaluations never duplicate deliveries, and the
+    // persisted next_attempt_at lets dispatch resume correctly after restart.
+    version: 5,
+    up(db) {
       db.exec(
-        'CREATE UNIQUE INDEX idx_firings_rule_service_sample ' +
-        'ON rule_firings (rule_id, service_id, sample_id)'
+        'CREATE TABLE rule_outbox (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+        'firing_id INTEGER REFERENCES rule_firings(id), ' +
+        'rule_id TEXT NOT NULL REFERENCES event_rules(id), ' +
+        'service_id TEXT, ' +
+        'channel TEXT NOT NULL CHECK (channel IN (\'log\', \'webhook\')), ' +
+        'payload TEXT NOT NULL, ' +
+        'status TEXT NOT NULL DEFAULT \'pending\' CHECK (status IN (\'pending\', \'delivered\', \'dead\')), ' +
+        'attempts INTEGER NOT NULL DEFAULT 0, ' +
+        'next_attempt_at TEXT NOT NULL, ' +
+        'last_error TEXT, ' +
+        'created_at TEXT NOT NULL, ' +
+        'delivered_at TEXT)'
       );
+      db.exec('CREATE UNIQUE INDEX idx_outbox_firing_channel ON rule_outbox (firing_id, channel)');
+      db.exec('CREATE INDEX idx_outbox_status_due ON rule_outbox (status, next_attempt_at)');
     }
   }
 ];

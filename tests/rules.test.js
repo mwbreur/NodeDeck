@@ -191,7 +191,12 @@ describe('issue #28: rule firings pair atomically with audit records', () => {
     expect(results).toHaveLength(1);
     expect(env.firings()).toBe(1);
     expect(env.auditRows()).toHaveLength(0);
-    expect(env.engine.auditStatus()).toEqual({ mode: 'unavailable', degradedFirings: 1 });
+    expect(env.engine.auditStatus()).toEqual({
+      mode: 'unavailable',
+      degradedFirings: 1,
+      sideEffectMode: 'unavailable',
+      sideEffectDegraded: 1
+    });
   });
 
   it('a firing never exists without its audit record (actor system, redacted detail)', () => {

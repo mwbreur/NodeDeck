@@ -27,6 +27,8 @@ const { createTopologyStore } = require('./topology');
 const { createDiscovery } = require('./discovery');
 const { createRuleEngine } = require('./rules');
 const { createActionRegistry } = require('./actions');
+const { createOutbox } = require('./outbox');
+const { createNotifier } = require('./notifier');
 const { serveStatic } = require('./static');
 const {
   BackupError,
@@ -108,7 +110,23 @@ async function main() {
   // volume by mtime; when no file is mounted the database is authoritative.
   const services = await seedConfig(store, SERVICES_FILE);
 
-  const scheduler = createScheduler({ store, probeFn: probe });
+  // Issue #30: shared audit instance reused by the rule engine, the API and
+  // the notifier; the outbox queue separates side effects from evaluation.
+  const auditInstance = createAudit({ db });
+  const outboxInstance = createOutbox({ db });
+  const notifier = createNotifier({ outbox: outboxInstance, audit: auditInstance });
+
+  // Issue #30: after each probe cycle, evaluate rules for ONLY the services
+  // whose samples were persisted this cycle, then drain the notification
+  // outbox. The scheduler contains hook failures so scheduling never dies.
+  const scheduler = createScheduler({
+    store,
+    probeFn: probe,
+    onCycleComplete: async (serviceIds) => {
+      ruleEngine.evaluate({ serviceIds });
+      await notifier.dispatchOnce(10);
+    }
+  });
   scheduler.setServices(services);
 
   // --- Issue #19 modules: topology store, discovery scanner, event-rule engine
@@ -118,6 +136,8 @@ async function main() {
   const vaultInstance = createVault({ db, secretKey: SECRET_KEY });
   const ruleEngine = createRuleEngine({
     db,
+    audit: auditInstance,
+    outbox: outboxInstance,
     listServices: () => store.listServices(),
     getLatestSample: (serviceId) => db.prepare(
       'SELECT id, state, status_code AS statusCode, latency_ms AS latencyMs, error, checked_at ' +
@@ -220,7 +240,8 @@ async function main() {
     discovery,
     actions: actionRegistry,
     rules: ruleEngine,
-    audit: createAudit({ db }),
+    audit: auditInstance,
+    outbox: outboxInstance,
     kiosk: KIOSK_MODE,
     sessionTtlMs: SESSION_TTL_MS
   });

@@ -50,12 +50,12 @@ describe('SQLite migrations', () => {
     const { db } = openTemp();
     expect(getSchemaVersion(db)).toBe(0);
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(4);
+    expect(getSchemaVersion(db)).toBe(5);
     // Second run must be a no-op: no duplicate rows, no errors.
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(4);
+    expect(getSchemaVersion(db)).toBe(5);
     const rows = db.prepare('SELECT version FROM schema_migrations').all();
-    expect(rows.map((row) => row.version)).toEqual([1, 2, 3, 4]);
+    expect(rows.map((row) => row.version)).toEqual([1, 2, 3, 4, 5]);
     expect(hasTable(db, 'services')).toBe(true);
     expect(hasTable(db, 'history_samples')).toBe(true);
     expect(hasTable(db, 'topology_nodes')).toBe(true);
@@ -65,6 +65,7 @@ describe('SQLite migrations', () => {
     expect(hasTable(db, 'sessions')).toBe(true);
     expect(hasTable(db, 'vault_entries')).toBe(true);
     expect(hasTable(db, 'audit_log')).toBe(true);
+    expect(hasTable(db, 'rule_outbox')).toBe(true);
     expect(!!db.prepare(
       "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_history_service_checked'"
     ).get()).toBe(true);
