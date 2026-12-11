@@ -39,31 +39,31 @@ function createScheduler(options) {
       const controller = new AbortController();
       activeController = controller;
       try {
-      const latest = store.latestSamples();
-      const due = services.filter((service) => isDue(service, latest));
-      // Keep probes concurrent enough for larger dashboards without allowing an
-      // unbounded fan-out against the monitored network.
-      for (let i = 0; i < due.length; i += batchSize) {
-        if (controller.signal.aborted) break;
-        await Promise.all(due.slice(i, i + batchSize).map(async (service) => {
-          inFlight += 1;
-          try {
-            const sample = await probeFn(service, controller.signal);
-            store.recordSample(service.id, sample);
-          } catch (error) {
-            failures += 1;
-            console.error('[NodeDeck] probe failed:', service.id + ':', error.message);
-          } finally {
-            inFlight -= 1;
-          }
-        }));
-      }
-      cycles += 1;
-      lastCycleMs = Date.now() - startedAt;
-      lastCycleAt = new Date().toISOString();
-    } catch (error) {
-      failures += 1;
-      console.error('[NodeDeck] probe cycle failed:', error.message);
+        const latest = store.latestSamples();
+        const due = services.filter((service) => isDue(service, latest));
+        // Keep probes concurrent enough for larger dashboards without allowing an
+        // unbounded fan-out against the monitored network.
+        for (let i = 0; i < due.length; i += batchSize) {
+          if (controller.signal.aborted) break;
+          await Promise.all(due.slice(i, i + batchSize).map(async (service) => {
+            inFlight += 1;
+            try {
+              const sample = await probeFn(service, controller.signal);
+              store.recordSample(service.id, sample);
+            } catch (error) {
+              failures += 1;
+              console.error('[NodeDeck] probe failed:', service.id + ':', error.message);
+            } finally {
+              inFlight -= 1;
+            }
+          }));
+        }
+        cycles += 1;
+        lastCycleMs = Date.now() - startedAt;
+        lastCycleAt = new Date().toISOString();
+      } catch (error) {
+        failures += 1;
+        console.error('[NodeDeck] probe cycle failed:', error.message);
       } finally {
         activeController = null;
         if (state === 'starting') state = 'ready';
