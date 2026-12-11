@@ -1,0 +1,225 @@
+'use strict';
+
+// Static documentation consistency checks (issue #32). No Docker, no network,
+// no external dependencies — pure fs + regex assertions so it runs anywhere
+// CI runs (and locally before committing doc changes).
+//
+//   node scripts/check-docs.js          full check
+//   node scripts/check-docs.js --help
+//
+// Checks:
+//  1. Every environment variable read by server/ and scripts/ code is
+//     documented in docs/DOCKER_SETUP.md, and no stale NODEDECK_* variable
+//     is documented that the code does not read.
+//  2. Every /api/v1/... endpoint referenced in the guides resolves to a real
+//     route namespace/sub-path in server/api.js.
+//  3. Every "schema version N" claim in the docs equals the highest migration
+//     version defined in server/db.js.
+//  4. compose.yaml keeps the safe posture: localhost-only port publish,
+//     read-only root filesystem, dropped capabilities, no-new-privileges,
+//     health check on /api/v1/health, read-only config mount.
+//  5. Dockerfile stays hardened: pinned base tag, non-root USER, HEALTHCHECK.
+//  6. The deployment guide keeps the "never expose an unauthenticated
+//     instance to an untrusted network" warning.
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const results = [];
+
+function record(name, ok, detail) {
+  results.push({ name, ok, detail });
+}
+
+function read(relPath) {
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+}
+
+function fail(name, detail) {
+  record(name, false, detail);
+}
+
+// --- 1. Environment variables -------------------------------------------------
+
+const ENV_NAME_RE = /\b(NODEDECK_[A-Z0-9_]+)\b/g;
+// Variables the code reads but that are infrastructure-level, not product knobs.
+const NON_PRODUCT_ENV = new Set(['npm_package_version', 'HOST', 'PORT']);
+
+function collectCodeEnvVars() {
+  const found = new Map(); // name -> first file that reads it
+  const dirs = ['server', 'scripts'];
+  for (const dir of dirs) {
+    const abs = path.join(ROOT, dir);
+    for (const file of fs.readdirSync(abs)) {
+      if (!file.endsWith('.js')) continue;
+      const text = fs.readFileSync(path.join(abs, file), 'utf8');
+      const re = /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g;
+      let match;
+      while ((match = re.exec(text)) !== null) {
+        const name = match[1];
+        if (!NON_PRODUCT_ENV.has(name) && !found.has(name)) found.set(name, dir + '/' + file);
+      }
+    }
+  }
+  return found;
+}
+
+function checkEnvVars(docText) {
+  const codeEnv = collectCodeEnvVars();
+  const documented = new Set();
+  let match;
+  const re = new RegExp(ENV_NAME_RE.source, 'g');
+  while ((match = re.exec(docText)) !== null) documented.add(match[1]);
+
+  const failures = [];
+  for (const name of codeEnv.keys()) {
+    if (!documented.has(name)) {
+      failures.push(name + ' is read by ' + codeEnv.get(name) + ' but missing from docs/DOCKER_SETUP.md');
+    }
+  }
+  for (const name of documented) {
+    if (!codeEnv.has(name)) {
+      failures.push(name + ' is documented but no code reads process.env.' + name);
+    }
+  }
+  for (const f of failures) fail('env-var mismatch', f);
+  record('env-var cross-reference (' + codeEnv.size + ' code vars, ' + documented.size + ' documented)',
+    failures.length === 0, '');
+}
+
+// --- 2. API endpoints ---------------------------------------------------------
+
+function collectApiRoutes(apiSource) {
+  // Normalize escaped slashes inside regex literals so path strings are visible.
+  const normalized = apiSource.replace(/\\\//g, '/');
+  const namespaces = new Set();
+  const literalRe = /\/api\/v1\/[a-z0-9](?:[a-z0-9/_-]*)/g;
+  let match;
+  while ((match = literalRe.exec(normalized)) !== null) {
+    namespaces.add(match[0].split('/')[3]); // first path segment after /api/v1
+  }
+  const setMatch = /ISSUE19_NAMESPACES\s*=\s*new Set\(\[(.*?)\]\)/s.exec(normalized);
+  if (setMatch) {
+    for (const q of setMatch[1].matchAll(/'([^']+)'/g)) namespaces.add(q[1]);
+  }
+  return { namespaces, normalized };
+}
+
+function checkEndpoints(apiSource, docText, docName) {
+  const { namespaces, normalized } = collectApiRoutes(apiSource);
+  const endpointRe = /\/api\/v1\/[A-Za-z0-9_/-]+/g;
+  let match;
+  let count = 0;
+  const failures = [];
+  while ((match = endpointRe.exec(docText)) !== null) {
+    count += 1;
+    // Unfiltered split keeps indices stable: ['', 'api', 'v1', namespace, ...segments]
+    const parts = match[0].split('/');
+    const namespace = parts[3];
+    if (!namespaces.has(namespace)) {
+      failures.push(docName + ': ' + match[0] + ' — namespace "' + namespace + '" has no route in server/api.js');
+      continue;
+    }
+    for (const seg of parts.slice(4)) {
+      if (!seg || seg.startsWith('<')) continue; // skip empty parts and <placeholder> segments
+      if (!normalized.includes("'" + seg + "'") && !normalized.includes(seg)) {
+        failures.push(docName + ': segment "' + seg + '" of ' + match[0] + ' does not appear in server/api.js');
+      }
+    }
+  }
+  for (const f of failures) fail('endpoint documented', f);
+  record('endpoint cross-reference (' + count + ' references in ' + docName + ')', failures.length === 0, '');
+}
+
+// --- 3. Schema version --------------------------------------------------------
+
+function checkSchemaVersion(dbSource, docText, docName) {
+  const versions = [...dbSource.matchAll(/version:\s*(\d+)/g)].map((m) => Number(m[1]));
+  if (versions.length === 0) {
+    fail('schema version', 'no migrations found in server/db.js');
+    return;
+  }
+  const current = Math.max(...versions);
+  const claimRe = /schema version[^0-9]{0,6}(\d+)/gi;
+  let match;
+  const failures = [];
+  while ((match = claimRe.exec(docText)) !== null) {
+    if (Number(match[1]) !== current) {
+      failures.push(docName + ' says schema version ' + match[1] + ' but server/db.js defines up to v' + current);
+    }
+  }
+  for (const f of failures) fail('schema version claim', f);
+  record('schema version claim (' + docName + ' vs code v' + current + ')', failures.length === 0, '');
+}
+
+// --- 4. compose.yaml safe posture ---------------------------------------------
+
+function checkCompose(composeText) {
+  const portLines = composeText.split('\n').filter((line) => /^\s*-\s*"?\d/.test(line) && line.includes(':'));
+  const published = portLines.filter((line) => /^\s*-\s*"127\.0\.0\.1:/.test(line));
+  record('compose publishes localhost-only',
+    portLines.length > 0 && published.length === portLines.length,
+    portLines.length === published.length ? '' : 'a port publish is not bound to 127.0.0.1');
+
+  record('compose read-only root filesystem', /read_only:\s*true/.test(composeText), '');
+  record('compose drops capabilities', /cap_drop:\s*\n\s*-\s*ALL/.test(composeText), '');
+  record('compose no-new-privileges', /no-new-privileges:true/.test(composeText), '');
+  record('compose healthcheck hits /api/v1/health', /\/api\/v1\/health/.test(composeText), '');
+  record('compose mounts service config read-only', /services\.json:[^\s"]*:ro/.test(composeText), '');
+}
+
+// --- 5. Dockerfile hardening --------------------------------------------------
+
+function checkDockerfile(dockerfileText) {
+  const fromMatch = /^FROM\s+(\S+)/m.exec(dockerfileText);
+  // Exact version pin required (major.minor[.patch]); variant suffixes like -alpine are fine.
+  const pinned = Boolean(fromMatch && /^\d+\.\d+(\.\d+)?[-\w.]*$/.test(fromMatch[1].split(':')[1] || ''));
+  record('Dockerfile base image pinned to an exact tag', Boolean(pinned),
+    pinned ? '' : 'FROM ' + (fromMatch ? fromMatch[1] : '?') + ' is not an exact pinned tag');
+  record('Dockerfile runs as non-root USER', /^USER\s+(?!root)\S+/m.test(dockerfileText), '');
+  record('Dockerfile HEALTHCHECK present', /HEALTHCHECK/.test(dockerfileText), '');
+}
+
+// --- 6. Security guidance kept ------------------------------------------------
+
+function checkSecurityWarning(docText, docName) {
+  record('security warning present (' + docName + ')',
+    /untrusted network/i.test(docText),
+    'the guide must warn against exposing an unauthenticated instance to an untrusted network');
+}
+
+function main(argv) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log('usage: node scripts/check-docs.js   # static docs/compose consistency checks');
+    return 0;
+  }
+
+  const dockerSetup = read('docs/DOCKER_SETUP.md');
+  const readme = read('README.md');
+  const apiSource = read('server/api.js');
+  const dbSource = read('server/db.js');
+  const composeText = read('compose.yaml');
+  const dockerfileText = read('Dockerfile');
+
+  checkEnvVars(dockerSetup);
+  checkEndpoints(apiSource, dockerSetup, 'docs/DOCKER_SETUP.md');
+  checkEndpoints(apiSource, readme, 'README.md');
+  checkSchemaVersion(dbSource, dockerSetup, 'docs/DOCKER_SETUP.md');
+  checkSchemaVersion(dbSource, readme, 'README.md');
+  checkCompose(composeText);
+  checkDockerfile(dockerfileText);
+  checkSecurityWarning(dockerSetup, 'docs/DOCKER_SETUP.md');
+
+  let failures = 0;
+  for (const r of results) {
+    console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + (r.detail ? ' — ' + r.detail : ''));
+    if (!r.ok) failures += 1;
+  }
+  console.log(failures === 0
+    ? '\nAll documentation checks passed.'
+    : '\n' + failures + ' documentation check(s) failed.');
+  return failures === 0 ? 0 : 1;
+}
+
+process.exitCode = main(process.argv.slice(2));

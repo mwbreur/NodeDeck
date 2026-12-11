@@ -4,6 +4,18 @@ This document is the stable contract the widget system is built on. Adding an
 integration means adding one manifest entry + one pure parser + one fixture;
 nothing else changes.
 
+## Where this contract applies
+
+This document describes the **browser-side widget system** and its local agent
+(issues #7/#18/#24/#25): the static page probes integrations directly or routes
+session-auth vendors through `agent/agent.js`, and settings live in browser
+localStorage. On the authenticated Docker platform (issue #32) the picture is
+different: probes run server-side, vendor credentials belong in the server's
+encrypted credential vault (admin-only, keyed by `NODEDECK_SECRET_KEY`), and
+there is no localStorage settings store. Server-side integration adapters are
+**planned/experimental**, not shipped; until they land, Docker-platform service
+monitoring is driven by `config/services.json` and the probe scheduler.
+
 ## Widget state taxonomy
 
 The dashboard must never confuse "can't see it" with "it is broken":
@@ -20,6 +32,10 @@ The dashboard must never confuse "can't see it" with "it is broken":
 `blocked` and `unsupported` are distinct from `down`: a blocked integration is
 an infrastructure problem (fixable by the agent), unsupported is a config
 problem (fixable by the URL/auth), down is a service problem.
+
+In browser mode `blocked` means unreachable **from the browser**; under
+server-side probing the same state means unreachable from the NodeDeck server
+(and the fix is network configuration, not the local agent).
 
 ## Widget interface
 
@@ -49,10 +65,13 @@ the others or the dashboard.
 ## Credential-safe design
 
 - Credentials **never** appear in page source, URLs, or localStorage.
-- Tokens live only in `agent/config.json` (gitignored).
-- The browser talks to the local agent (`agent/agent.js`), which injects
-  tokens server-side. Base URLs are not secrets and may be stored in
-  localStorage under `nodedeck.integrations.v1`.
+- In browser mode, tokens live only in `agent/config.json` (gitignored); base
+  URLs are not secrets and may be stored in localStorage under
+  `nodedeck.integrations.v1`.
+- On the Docker platform, tokens instead live in the encrypted credential
+  vault; `agent/config.json` (path overridable via `NODEDECK_AGENT_CONFIG_FILE`)
+  is bundled into backups as an encrypted sidecar when present, never in
+  plaintext.
 
 ## Initial integrations (manifest)
 
@@ -108,6 +127,9 @@ boundary that keeps adapters from over-reaching.
   Revocation = remove/rotate the token and restart.
 
 ### Agent origin allowlist & response bounds (issues #24/#25)
+
+These apply to the local agent used by the browser-mode widget system; the
+Docker API has its own session/CSRF posture (see DOCKER_SETUP.md).
 
 - **`allowedOrigins`** (array, optional). Empty or absent keeps the interim
   wildcard (`Access-Control-Allow-Origin: *`) for backward compatibility.

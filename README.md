@@ -2,56 +2,77 @@
 
 # NodeDeck — Self-Hosted Homelab Control Plane
 
-A single-page, dark sci-fi styled dashboard for my home lab: live service status,
-network topology, GitHub projects and downloads — all in one static page with
-no build step and no dependencies.
+NodeDeck is a self-hosted control plane for your home lab: one Docker container
+serves the dashboard plus an authenticated JSON API, probes your services
+server-side (monitoring continues while the browser is closed), persists state
+in SQLite, and keeps integration secrets encrypted at rest. Accounts, roles,
+an audit log, backups/restore and kiosk mode ship in the box.
 
-**Live site:** <https://mwbreur.github.io/NodeDeck/> (served from `main` via GitHub Pages)
+**Live static demo:** <https://mwbreur.github.io/NodeDeck/> — the legacy
+browser-only portal (no server, no accounts). See "Static mode" below.
 
 ![Portal admin editor](icons/admin-editor.png)
 
-## Features
+## What you get (Docker platform)
 
-- **Services & Hosts** — a card grid of every lab service (AdGuard Home, Docker,
-  Portainer, pfSense, UniFi, Synology, TrueNAS, OpenCloud, Home Assistant,
-  Mattermost, Nginx Proxy Manager, Uptime Kuma, …) with per-card live status
-  checks, host filter pills and a running "N services · M up" counter.
-- **Network Topology** — an SVG diagram of the lab network (WAN → pfSense →
-  switch → hosts) that renders from data in the page.
-- **What He's Building** — pulls my public GitHub repositories through the
-  GitHub API, with a curated fallback list when the API is unreachable.
-- **Downloads** — quick links section.
-- **Command palette** — press the palette button to jump to any section or
-  service.
-- **⚙ Admin panel** — add, edit and remove service cards and choose which
-  GitHub repos are shown. Everything is stored per-browser in
-  `localStorage` (`nodedeck-admin-v1`); the 14 built-in cards can be edited or
-  removed directly (the panel works on a copy of them), and destructive
-  actions ask for confirmation. No password — changes live in your browser
-  only.
+- **Server-side monitoring** — a background scheduler probes every configured
+  service over HTTP(S) and records bounded history, independent of open tabs.
+- **Accounts, roles and sessions** — first-run setup creates the admin account;
+  roles are `admin`, `operator` and `viewer`, enforced server-side.
+- **Credential vault** — admin-only, AES-256-GCM at rest, masked listings,
+  rotate/revoke/test; plaintext never leaves the server.
+- **Audit log** — admin-only page of authentication, vault, backup and restore
+  events with redacted details.
+- **Backups and restore** — consistent SQLite snapshots with checksum
+  manifests, scheduled or on demand, CLI tools, atomic restore with explicit
+  confirmation.
+- **Topology, discovery, actions and rules** — API namespaces for the network
+  map, opt-in allowlisted discovery, prepared/confirmed actions and event rules.
+- **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
+  displays.
+- **Dashboard UI** — service cards with live status, network topology diagram,
+  command palette, GitHub project cards and download links.
 
-## Running it
-
-It's a static site — any web server works:
+## Quick start
 
 ```bash
 git clone https://github.com/mwbreur/NodeDeck.git
 cd NodeDeck
-python3 -m http.server 8097
-# open http://127.0.0.1:8097/
+cp config/services.example.json config/services.json   # edit with your endpoints
+docker compose up -d --build
+docker compose ps
+docker compose logs -f nodedeck
 ```
 
-Opening `index.html` directly from disk also works for most features
-(GitHub API cards may fall back to the curated list depending on browser
-CORS/offline state).
+Open <http://127.0.0.1:8097>. On first run the setup screen creates the admin
+account (`POST /api/v1/setup`); sign in and configure services. The Compose
+file publishes on localhost only — put it behind a trusted reverse proxy with
+TLS for remote access. `GET /api/v1/health` reports runtime and probe-worker
+readiness; Docker's health check polls it.
+
+Full configuration reference, role matrix, secret-key handling, backup/restore
+walkthrough, upgrade and recovery procedures:
+[docs/DOCKER_SETUP.md](docs/DOCKER_SETUP.md).
+
+## Static mode (legacy, browser-only)
+
+The original static portal still ships in the repo and works without any
+server: serve `index.html` with any static host (e.g.
+`python3 -m http.server 8097`) or open it from disk. In this mode there are no
+accounts — the admin panel edits cards in browser `localStorage` only, and
+probes stop when the browser closes. It remains supported as a lightweight
+mode; the Docker platform above is the recommended deployment.
 
 ## Layout
 
 ```
-index.html   page structure + built-in card data
-app.js       all logic (status polling, admin panel, GitHub fetch, topology)
-style.css    theme
-icons/       service icons + screenshot
+index.html, app.js, style.css   dashboard UI (served by the container; also usable statically)
+server/                         Node API server: auth, roles, probes, vault, audit, backups, discovery, rules
+scripts/                        backup/restore CLI tools and static doc checks
+config/                         services.example.json template
+agent/                          local agent config (gitignored) for browser-mode integrations
+docs/                           Docker setup, integrations contract, roadmap
+compose.yaml, Dockerfile        hardened single-container deployment
 ```
 
 There is no build system. After changing `app.js`, bump the cache-buster in
@@ -59,20 +80,5 @@ There is no build system. After changing `app.js`, bump the cache-buster in
 
 ## History
 
-- `main` — the current NodeDeck redesign with the admin panel.
+- `main` — current NodeDeck: authenticated Docker control plane plus the static UI.
 - `legacy` — the pre-redesign portal, kept for reference.
-
-## Docker deployment (bootstrap)
-
-NodeDeck also has an initial self-hosted runtime: a Docker container serves the dashboard and runs server-side HTTP(S) probes while the browser is closed.
-
-```sh
-cp config/services.example.json config/services.json
-docker compose up -d --build
-docker compose ps
-docker compose logs -f nodedeck
-```
-
-Open <http://127.0.0.1:8097>. The Compose file publishes only on localhost by default; place it behind a trusted reverse proxy for remote access.
-
-See [Docker setup](docs/DOCKER_SETUP.md) for configuration, the read-only API, persistence and security limitations. This is a bootstrap foundation, not yet the complete authenticated control plane.

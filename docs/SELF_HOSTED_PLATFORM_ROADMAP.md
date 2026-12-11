@@ -5,6 +5,30 @@ NodeDeck should become a complete, self-hosted control centre for homelab enthus
 
 This is a product and architecture roadmap, not a promise that every integration ships in the first release. Build a dependable core, then add capabilities through versioned modules/adapters.
 
+## Status snapshot (reconciled with the shipped platform, issue #32)
+
+Shipped on `main`:
+- Docker-first core: hardened Dockerfile, compose.yaml (localhost-only publish,
+  read-only root filesystem, dropped capabilities, health check), persistent
+  `/data` volume, non-root runtime.
+- API backend with SQLite migrations (schema versions v1–v4), background probe
+  scheduler and durable probe history.
+- Authentication: first-run setup, sessions, roles `admin`/`operator`/`viewer`,
+  rate-limited logins, CSRF Origin guard, secure headers.
+- Encrypted credential vault (AES-256-GCM, masked listings, rotate/revoke/test)
+  and audit log with redaction.
+- Backup/restore: snapshot + checksum manifests, scheduled backups, CLI tools,
+  atomic restore with confirmation, upgrade-safe migrations.
+- Opt-in discovery with CIDR allowlists, rate limits and preview; topology CRUD;
+  event rules; prepared/confirmed actions; kiosk read-only mode.
+
+Planned / experimental (phases 2, 4, 5 and 6 below): Theme Studio, drag-and-drop
+layout editor and multiple boards, notification adapters (ntfy/Gotify/webhooks/
+email), incident engine and uptime views, OIDC/LDAP, remote agent, community
+extension SDK, multi-architecture release engineering. The static browser portal
+remains supported as a lightweight mode with clear disclosure that it cannot
+monitor while the browser is closed.
+
 ## Product principles
 - **One-stop experience:** dashboard, editor, monitoring, integrations, alerts, history, topology, administration and backups belong to one coherent product.
 - **Self-hosted by default:** configuration and operational data stay on the user's own machine unless they explicitly configure an external integration.
@@ -113,7 +137,8 @@ Each adapter should expose only the capabilities it needs (read status, read met
 ### 7. Administration and back office
 - First-run setup wizard, admin account creation and initial board selection.
 - User accounts, sessions, password reset/recovery workflow and optional OIDC/LDAP integration later.
-- Roles: administrator, editor/operator and read-only viewer; permissions scoped to boards/integrations/actions where practical.
+- Roles: administrator, operator and read-only viewer (the implemented role set
+  is `admin`, `operator`, `viewer`); permissions scoped to boards/integrations/actions where practical.
 - Integration credential management with masked values, test connection, rotate/revoke and encrypted-at-rest storage.
 - Audit log for logins, configuration changes, integration changes and actions.
 - Service, widget, board, theme and user management.
@@ -159,7 +184,7 @@ Each adapter should expose only the capabilities it needs (read status, read met
 - Establish CI: lint, unit tests, integration tests, container build, dependency scan and Playwright smoke tests.
 - **Acceptance:** existing static dashboard still works; architecture and security decisions are documented.
 
-### Phase 1 — Docker-first core
+### Phase 1 — Docker-first core **[largely shipped]**
 - Add Dockerfile, Compose file, persistent /data, non-root runtime and health checks.
 - Add API, SQLite migrations, background scheduler and durable probe history.
 - Add setup wizard, authentication, sessions and initial admin console.
@@ -172,7 +197,7 @@ Each adapter should expose only the capabilities it needs (read status, read met
 - Add undo/redo, preview and versioned configuration migration.
 - **Acceptance:** a user can build and export a useful dashboard without editing files.
 
-### Phase 3 — Integrations and topology
+### Phase 3 — Integrations and topology **[partial: topology and opt-in discovery shipped server-side; adapter framework planned]**
 - Add adapter framework, connection testing, permissions and error handling.
 - Deliver Docker, generic checks, Proxmox, NAS, Home Assistant, Jellyfin, AdGuard/Pi-hole and selected network integrations in priority order.
 - Add topology view and opt-in safe discovery.
