@@ -1,4 +1,5 @@
-FROM node:22-alpine
+# Pinned exact base tag (issue #20): reproducible builds; bump deliberately via PR.
+FROM node:22.14.0-alpine
 
 ENV NODE_ENV=production \
     PORT=8097 \
