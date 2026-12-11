@@ -50,14 +50,16 @@ describe('SQLite migrations', () => {
     const { db } = openTemp();
     expect(getSchemaVersion(db)).toBe(0);
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(2);
+    expect(getSchemaVersion(db)).toBe(3);
     // Second run must be a no-op: no duplicate rows, no errors.
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(2);
+    expect(getSchemaVersion(db)).toBe(3);
     const rows = db.prepare('SELECT version FROM schema_migrations').all();
-    expect(rows.map((row) => row.version)).toEqual([1, 2]);
+    expect(rows.map((row) => row.version)).toEqual([1, 2, 3]);
     expect(hasTable(db, 'services')).toBe(true);
     expect(hasTable(db, 'history_samples')).toBe(true);
+    expect(hasTable(db, 'topology_nodes')).toBe(true);
+    expect(hasTable(db, 'event_rules')).toBe(true);
     expect(hasTable(db, 'meta')).toBe(true);
     expect(hasTable(db, 'accounts')).toBe(true);
     expect(hasTable(db, 'sessions')).toBe(true);

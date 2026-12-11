@@ -99,6 +99,52 @@ const MIGRATIONS = [
       db.exec('CREATE INDEX idx_audit_at ON audit_log (at)');
     }
   }
+  ,
+  {
+    // Issue #19: topology graph, event rules + firings, discovery runs.
+    version: 3,
+    up(db) {
+      db.exec(
+        'CREATE TABLE topology_nodes (' +
+        'id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, ' +
+        'kind TEXT NOT NULL CHECK (kind IN (\'host\', \'container\', \'service\', \'network\', \'device\', \'other\')), ' +
+        'source TEXT NOT NULL CHECK (source IN (\'manual\', \'discovery\', \'adapter\')), ' +
+        'labels TEXT NOT NULL DEFAULT \'{}\', tags TEXT NOT NULL DEFAULT \'[]\', ' +
+        'created_at TEXT NOT NULL, updated_at TEXT NOT NULL)'
+      );
+      db.exec(
+        'CREATE TABLE topology_edges (' +
+        'id TEXT PRIMARY KEY, source_node_id TEXT NOT NULL REFERENCES topology_nodes(id), ' +
+        'target_node_id TEXT NOT NULL REFERENCES topology_nodes(id), ' +
+        'relation TEXT NOT NULL CHECK (relation IN (\'depends_on\', \'connects_to\', \'member_of\', \'hosts\')), ' +
+        'verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1)), ' +
+        'evidence TEXT, created_at TEXT NOT NULL, ' +
+        'UNIQUE (source_node_id, target_node_id, relation))'
+      );
+      db.exec(
+        'CREATE TABLE event_rules (' +
+        'id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, ' +
+        'metric TEXT NOT NULL CHECK (metric IN (\'state\', \'latency_ms\', \'status_code\')), ' +
+        'service_id TEXT, operator TEXT NOT NULL CHECK (operator IN (\'eq\', \'ne\', \'gt\', \'lt\', \'changed\')), ' +
+        'threshold REAL, action TEXT NOT NULL DEFAULT \'notify\', params TEXT NOT NULL DEFAULT \'{}\', ' +
+        'enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)), ' +
+        'created_at TEXT NOT NULL, updated_at TEXT NOT NULL)'
+      );
+      db.exec(
+        'CREATE TABLE rule_firings (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL REFERENCES event_rules(id), ' +
+        'fired_at TEXT NOT NULL, sample_id INTEGER, detail TEXT)'
+      );
+      db.exec('CREATE INDEX idx_firings_rule_at ON rule_firings (rule_id, fired_at)');
+      db.exec(
+        'CREATE TABLE discovery_runs (' +
+        'id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN (\'preview\', \'run\')), ' +
+        'cidr TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, ' +
+        'targets_scanned INTEGER NOT NULL DEFAULT 0, found_json TEXT NOT NULL DEFAULT \'[]\', ' +
+        'status TEXT NOT NULL DEFAULT \'ok\')'
+      );
+    }
+  }
 ];
 
 module.exports = { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS, DB_FILENAME };

@@ -22,6 +22,9 @@ const ROLES = {
   ADMIN: ['admin']
 };
 
+// Issue #19 API namespaces routed by routeIssue19 below.
+const ISSUE19_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules']);
+
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
   res.writeHead(status, {
@@ -49,6 +52,13 @@ function errorStatus(error) {
     case 'UPLOAD_TOO_LARGE': return 413;
     default: return 400;
   }
+}
+
+// Typed errors from the issue #19 modules (topology / discovery / actions /
+// rules) carry their own HTTP status; anything else falls back to errorStatus.
+function moduleStatus(error) {
+  if (error && Number.isInteger(error.status)) return error.status;
+  return errorStatus(error);
 }
 
 // Bounded JSON body reader: rejects declared Content-Length above the cap and
@@ -142,7 +152,8 @@ function sessionCookieOptions(req, maxAgeMs, token) {
 
 // deps: { version, getServices(), getSchedulingMetrics(), getSchemaVersion(),
 //         getLatestSamples(), listBackups(), createBackup(), importBackup(req),
-//         getBackupFile(name), restoreByName(name), auth, vault, audit, kiosk }
+//         getBackupFile(name), restoreByName(name), auth, vault, audit, kiosk,
+//         topology, discovery, actions, rules }  // issue #19 namespaces
 function createApiRouter(deps) {
   const kioskEnabled = deps.kiosk === true;
 
@@ -410,12 +421,255 @@ function createApiRouter(deps) {
         return true;
       }
 
+      // --- Topology / discovery / actions / rules (issue #19) ---
+      if (ISSUE19_NAMESPACES.has(parsed.pathname.split('/')[3])) {
+        try {
+          await routeIssue19(req, res, parsed, account);
+        } catch (error) {
+          sendJson(res, moduleStatus(error), { error: error.code || 'ERROR', message: error.message });
+        }
+        return true;
+      }
+
       if (mutating) {
-        sendJson(res, 405, { error: 'This API supports authenticated session, backup/restore operations, vault and audit endpoints only.' });
+        sendJson(res, 405, { error: 'This API supports authenticated session, backup/restore operations, vault, audit, topology, discovery, actions and rules endpoints only.' });
         return true;
       }
     }
     return false;
+  }
+
+  // Issue #19 namespaces. Reads need any authenticated session; mutations need
+  // operator/admin (discovery runs are admin-only). The action registry enforces
+  // its own per-action roles during prepare/execute. Kiosk mutations never reach
+  // here: the global gate above rejects them first, and the Origin guard covers
+  // every state-changing request.
+  async function routeIssue19(req, res, parsed, account) {
+    const segments = parsed.pathname.split('/');
+    const namespace = segments[3];
+    const sub = segments[4] || null;
+    const method = req.method;
+    const readOnly = method === 'GET' || method === 'HEAD';
+    const ip = clientIp(req);
+
+    const allowOperator = () => {
+      if (!ROLES.OPERATOR.includes(account.role)) {
+        sendJson(res, 403, { error: 'Operator or admin role required for this operation' });
+        return false;
+      }
+      return true;
+    };
+    const allowAdmin = () => {
+      if (!ROLES.ADMIN.includes(account.role)) {
+        sendJson(res, 403, { error: 'Admin role required for this operation' });
+        return false;
+      }
+      return true;
+    };
+    const audit = (action, target, detail) => {
+      deps.audit.record({ actor: account.username, action, target: target ?? null, detail: detail ?? null, ip });
+    };
+
+    // --- Topology: nodes / edges / stats ---
+    if (namespace === 'topology') {
+      if (!deps.topology) {
+        sendJson(res, 404, { error: 'Topology endpoints are not wired' });
+        return;
+      }
+      if (sub === 'stats' && readOnly) {
+        sendJson(res, 200, deps.topology.stats());
+        return;
+      }
+      if (sub === 'nodes') {
+        if (readOnly && !segments[5]) {
+          const filters = {};
+          for (const key of ['kind', 'source', 'q', 'tag']) {
+            const value = parsed.searchParams.get(key);
+            if (value !== null) filters[key] = value;
+          }
+          sendJson(res, 200, { nodes: deps.topology.listNodes(filters) });
+          return;
+        }
+        if (readOnly && segments[5]) {
+          sendJson(res, 200, deps.topology.getNode(segments[5]));
+          return;
+        }
+        if (method === 'POST' && !segments[5]) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+          const node = deps.topology.addNode(body);
+          audit('topology.node.create', node.id, { name: node.name, kind: node.kind, source: node.source });
+          sendJson(res, 201, node);
+          return;
+        }
+        if ((method === 'PATCH' || method === 'PUT') && segments[5]) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+          const node = deps.topology.updateNode(segments[5], body);
+          audit('topology.node.update', segments[5]);
+          sendJson(res, 200, node);
+          return;
+        }
+        if (method === 'DELETE' && segments[5]) {
+          if (!allowOperator()) return;
+          deps.topology.deleteNode(segments[5]);
+          audit('topology.node.delete', segments[5]);
+          sendJson(res, 200, { deleted: segments[5] });
+          return;
+        }
+        sendJson(res, 405, { error: 'Unsupported topology node operation' });
+        return;
+      }
+      if (sub === 'edges') {
+        if (readOnly && !segments[5]) {
+          const filters = {};
+          const nodeId = parsed.searchParams.get('nodeId');
+          const relation = parsed.searchParams.get('relation');
+          const verified = parsed.searchParams.get('verified');
+          if (nodeId !== null) filters.nodeId = nodeId;
+          if (relation !== null) filters.relation = relation;
+          if (verified !== null) filters.verified = verified === 'true' || verified === '1';
+          sendJson(res, 200, { edges: deps.topology.listEdges(filters) });
+          return;
+        }
+        if (method === 'POST' && !segments[5]) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+          const edge = deps.topology.addEdge(body);
+          audit('topology.edge.create', edge.id, { relation: edge.relation, verified: edge.verified });
+          sendJson(res, 201, edge);
+          return;
+        }
+        if (method === 'DELETE' && segments[5]) {
+          if (!allowOperator()) return;
+          deps.topology.deleteEdge(segments[5]);
+          audit('topology.edge.delete', segments[5]);
+          sendJson(res, 200, { deleted: segments[5] });
+          return;
+        }
+        sendJson(res, 405, { error: 'Unsupported topology edge operation' });
+        return;
+      }
+      sendJson(res, 404, { error: 'Unknown topology endpoint' });
+      return;
+    }
+
+    // --- Discovery: allowlist / preview / run ---
+    if (namespace === 'discovery') {
+      if (!deps.discovery) {
+        sendJson(res, 404, { error: 'Discovery endpoints are not wired' });
+        return;
+      }
+      if (sub === 'allowlist' && readOnly) {
+        sendJson(res, 200, {
+          enabled: deps.discovery.isEnabled(),
+          allowlist: deps.discovery.allowlist(),
+          ports: deps.discovery.DEFAULT_PORTS,
+          maxTargets: deps.discovery.MAX_TARGETS
+        });
+        return;
+      }
+      if (sub === 'preview' && method === 'POST') {
+        if (!allowOperator()) return;
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const result = deps.discovery.preview(String(body.cidr || ''));
+        audit('discovery.preview', String(body.cidr || '') || null);
+        sendJson(res, 200, result);
+        return;
+      }
+      if (sub === 'run' && method === 'POST') {
+        if (!allowAdmin()) return;
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const result = await deps.discovery.run(String(body.cidr || ''));
+        audit('discovery.run', String(body.cidr || '') || null);
+        sendJson(res, 200, result);
+        return;
+      }
+      sendJson(res, 404, { error: 'Unknown discovery endpoint' });
+      return;
+    }
+
+    // --- Declared actions: list / get / prepare / execute ---
+    // Role enforcement lives in the registry itself (per-action roles, confirm
+    // tokens, audit on execute), so this layer only requires a session.
+    if (namespace === 'actions') {
+      if (!deps.actions) {
+        sendJson(res, 404, { error: 'Action endpoints are not wired' });
+        return;
+      }
+      if (readOnly && !segments[5]) {
+        sendJson(res, 200, { actions: deps.actions.list() });
+        return;
+      }
+      if (readOnly && segments[5]) {
+        sendJson(res, 200, deps.actions.get(segments[4]));
+        return;
+      }
+      if (method === 'POST' && segments[5] === 'prepare') {
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const prepared = deps.actions.prepare(account, segments[4], body.params || {}, { ip });
+        sendJson(res, 200, prepared);
+        return;
+      }
+      if (method === 'POST' && segments[5] === 'execute') {
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const result = await deps.actions.execute(account, segments[4], body.params || {}, body.confirmToken, { ip });
+        sendJson(res, 200, result);
+        return;
+      }
+      sendJson(res, 404, { error: 'Unknown action endpoint' });
+      return;
+    }
+
+    // --- Event rules: CRUD + evaluate ---
+    if (namespace === 'rules') {
+      if (!deps.rules) {
+        sendJson(res, 404, { error: 'Rule endpoints are not wired' });
+        return;
+      }
+      if (sub === 'evaluate' && method === 'POST') {
+        if (!allowOperator()) return;
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const dryRun = Boolean(body.dryRun);
+        const serviceIdRaw = body.serviceId;
+        const serviceId = serviceIdRaw != null && Number.isFinite(Number(serviceIdRaw)) ? Number(serviceIdRaw) : null;
+        const result = deps.rules.evaluate({ dryRun, serviceId });
+        audit('rule.evaluate', null, { dryRun });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (readOnly && !segments[5]) {
+        sendJson(res, 200, { rules: deps.rules.listRules() });
+        return;
+      }
+      if (method === 'POST' && !segments[5]) {
+        if (!allowOperator()) return;
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const rule = deps.rules.createRule(body);
+        audit('rule.create', rule.id, { name: rule.name });
+        sendJson(res, 201, rule);
+        return;
+      }
+      if ((method === 'PATCH' || method === 'PUT') && segments[5]) {
+        if (!allowOperator()) return;
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const rule = deps.rules.updateRule(segments[5], body);
+        audit('rule.update', segments[5]);
+        sendJson(res, 200, rule);
+        return;
+      }
+      if (method === 'DELETE' && segments[5]) {
+        if (!allowOperator()) return;
+        deps.rules.deleteRule(segments[5]);
+        audit('rule.delete', segments[5]);
+        sendJson(res, 200, { deleted: segments[5] });
+        return;
+      }
+      sendJson(res, 404, { error: 'Unknown rule endpoint' });
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Unknown API endpoint' });
   }
 
   return { handle };

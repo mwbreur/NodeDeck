@@ -652,3 +652,18 @@ body {
 .int-details { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; }
 .int-detail { background: rgba(255,255,255,0.04); padding: 2px 7px; border-radius: 6px; }
 .int-message { font-size: 11px; color: var(--faint); margin-top: 4px; }
+
+/* ---- admin topology tab (read-only SVG graph) ---- */
+.admin-topo-frame { position: relative; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(160deg, rgba(16,16,22,0.9) 0%, #0b0b11 100%); padding: 8px; margin-bottom: 10px; overflow: hidden; }
+.admin-topo-frame svg { display: block; width: 100%; height: auto; }
+.admin-topo-legend { position: absolute; top: 12px; right: 12px; display: flex; gap: 14px; padding: 6px 10px; border-radius: 10px; background: rgba(7,7,10,0.85); border: 1px solid var(--border); }
+.legend-line { display: inline-block; width: 22px; height: 0; }
+.legend-line.legend-verified { border-top: 2px solid #34d399; }
+.legend-line.legend-inferred { border-top: 2px dashed #fbbf24; }
+.topo-edge { fill: none; stroke-width: 2; stroke-linecap: round; }
+.topo-edge.is-verified { stroke: #34d399; }
+.topo-edge.is-inferred { stroke: #fbbf24; stroke-dasharray: 6 5; }
+.topo-node circle { fill: rgba(34,211,238,0.08); stroke: #22d3ee; stroke-width: 1.5; }
+.topo-node.is-discovered circle { fill: rgba(167,139,250,0.08); stroke: #a78bfa; }
+.topo-node text { fill: var(--text); font-size: 11px; }
+.topo-node .topo-kind { fill: var(--muted); font-size: 9px; letter-spacing: 0.06em; }

@@ -23,6 +23,10 @@ const { createApiRouter } = require('./api');
 const { createAuth } = require('./auth');
 const { createVault } = require('./vault');
 const { createAudit } = require('./audit');
+const { createTopologyStore } = require('./topology');
+const { createDiscovery } = require('./discovery');
+const { createRuleEngine } = require('./rules');
+const { createActionRegistry } = require('./actions');
 const { serveStatic } = require('./static');
 const {
   BackupError,
@@ -107,6 +111,49 @@ async function main() {
   const scheduler = createScheduler({ store, probeFn: probe });
   scheduler.setServices(services);
 
+  // --- Issue #19 modules: topology store, discovery scanner, event-rule engine
+  // and the declared-action registry. Registry handlers close over these.
+  const topologyStore = createTopologyStore(db);
+  const discovery = createDiscovery({ db, topology: topologyStore });
+  const vaultInstance = createVault({ db, secretKey: SECRET_KEY });
+  const ruleEngine = createRuleEngine({
+    db,
+    listServices: () => store.listServices(),
+    getLatestSample: (serviceId) => db.prepare(
+      'SELECT id, state, status_code AS statusCode, latency_ms AS latencyMs, error, checked_at ' +
+      'FROM history_samples WHERE service_id = ? ORDER BY id DESC LIMIT 1'
+    ).get(serviceId) || null,
+    getLastTwoSamples: (serviceId) => db.prepare(
+      'SELECT id, state, status_code AS statusCode, latency_ms AS latencyMs, error, checked_at ' +
+      'FROM history_samples WHERE service_id = ? ORDER BY id DESC LIMIT 2'
+    ).all(serviceId)
+  });
+  const actionRegistry = createActionRegistry({
+    handlers: {
+      'probe.now': async () => {
+        const targets = store.listServices();
+        let probed = 0;
+        let failed = 0;
+        for (const service of targets) {
+          try {
+            store.recordSample(service.id, await probe(service));
+            probed += 1;
+          } catch {
+            failed += 1;
+          }
+        }
+        return { probed, failed, total: targets.length };
+      },
+      'rules.evaluate': () => ruleEngine.evaluate({ dryRun: false }),
+      'topology.purge_discovered': () => {
+        const nodes = topologyStore.listNodes({ source: 'discovered' });
+        for (const node of nodes) topologyStore.deleteNode(node.id);
+        return { purged: nodes.length };
+      },
+      'vault.revoke': (params) => vaultInstance.revoke((params || {}).name)
+    }
+  });
+
   // --- Backup operations (issue #17) ---
   function createBackupNow() {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -168,7 +215,11 @@ async function main() {
     restoreByName
     ,
     auth: createAuth({ db, sessionTtlMs: SESSION_TTL_MS }),
-    vault: createVault({ db, secretKey: SECRET_KEY }),
+    vault: vaultInstance,
+    topology: topologyStore,
+    discovery,
+    actions: actionRegistry,
+    rules: ruleEngine,
     audit: createAudit({ db }),
     kiosk: KIOSK_MODE,
     sessionTtlMs: SESSION_TTL_MS

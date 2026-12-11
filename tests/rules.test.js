@@ -1,0 +1,261 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase, runMigrations, MIGRATIONS } from '../server/db';
+import { createAudit } from '../server/audit';
+import { createRuleEngine, RuleError } from '../server/rules';
+
+// Issue #19 acceptance: rule CRUD + validation, evaluation against injected
+// samples, changed-operator transition detection, dedupe by sample id, and
+// dry-run that neither persists firings nor writes audit records.
+
+const BASE_MS = 1_700_000_000_000;
+
+const cleanup = [];
+afterEach(() => {
+  while (cleanup.length) {
+    const { db, dir } = cleanup.pop();
+    try { db.close(); } catch { /* already closed */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+let sampleCounter = 0;
+
+function withRules() {
+  const dir = mkdtempSync(join(tmpdir(), 'nodedeck-rules-'));
+  const db = openDatabase(dir);
+  runMigrations(db, MIGRATIONS);
+  let clock = BASE_MS;
+  const samples = new Map(); // serviceId -> ordered sample array
+  const audit = createAudit({ db, now: () => clock });
+  const engine = createRuleEngine({
+    db,
+    audit,
+    now: () => clock,
+    getLatestSample: (serviceId) => {
+      const history = samples.get(serviceId);
+      return history && history.length ? history[history.length - 1] : null;
+    },
+    getLastTwoSamples: (serviceId) => {
+      const history = samples.get(serviceId);
+      return history ? history.slice(-2) : [];
+    },
+    listServices: () => [...samples.keys()].map((id) => ({ id }))
+  });
+  cleanup.push({ db, dir });
+  return {
+    db,
+    engine,
+    advance: (ms) => { clock += ms; },
+    push(serviceId, patch = {}) {
+      const sample = {
+        id: ++sampleCounter,
+        serviceId,
+        state: 'up',
+        statusCode: 200,
+        latencyMs: 100,
+        checkedAt: new Date(clock).toISOString(),
+        ...patch
+      };
+      const history = samples.get(serviceId) || [];
+      history.push(sample);
+      samples.set(serviceId, history);
+      return sample;
+    },
+    firings() {
+      return Number(db.prepare('SELECT COUNT(*) AS total FROM rule_firings').get().total);
+    },
+    auditRows() {
+      return db.prepare('SELECT actor, action, target, detail FROM audit_log ORDER BY id').all();
+    }
+  };
+}
+
+describe('rule CRUD', () => {
+  it('creates a valid rule and lists it', () => {
+    const env = withRules();
+    const rule = env.engine.createRule({ name: 'slow-api', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    expect(rule.id).toBeTruthy();
+    expect(rule).toMatchObject({ name: 'slow-api', metric: 'latency_ms', operator: 'gt', threshold: 500, enabled: true });
+    const listed = env.engine.listRules();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].name).toBe('slow-api');
+  });
+
+  it('refuses duplicate rule names with CONFLICT 409', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'dup', metric: 'state', operator: 'eq', threshold: 'down' });
+    try {
+      env.engine.createRule({ name: 'dup', metric: 'state', operator: 'ne', threshold: 'up' });
+      expect.unreachable('duplicate name should be refused');
+    } catch (error) {
+      expect(error).toBeInstanceOf(RuleError);
+      expect(error.code).toBe('CONFLICT');
+      expect(error.status).toBe(409);
+    }
+  });
+
+  it('validates metric/operator/threshold coherence', () => {
+    const env = withRules();
+    const badSpecs = [
+      { name: 'a', metric: 'cpu', operator: 'gt', threshold: 1 },            // unknown metric
+      { name: 'b', metric: 'latency_ms', operator: '>=', threshold: 1 },     // unknown operator
+      { name: 'c', metric: 'latency_ms', operator: 'gt' },                   // missing threshold
+      { name: 'd', metric: 'state', operator: 'gt', threshold: 'up' },       // gt on state
+      { name: 'e', metric: 'status_code', operator: 'lt', threshold: 'fast' }, // non-numeric threshold
+      { name: '', metric: 'state', operator: 'eq', threshold: 'up' }         // empty name
+    ];
+    for (const spec of badSpecs) {
+      try {
+        env.engine.createRule(spec);
+        expect.unreachable('invalid spec should be refused: ' + JSON.stringify(spec));
+      } catch (error) {
+        expect(error).toBeInstanceOf(RuleError);
+        expect(error.code).toBe('INVALID_RULE');
+        expect(error.status).toBe(400);
+      }
+    }
+    expect(env.engine.listRules()).toHaveLength(0);
+  });
+
+  it('accepts a changed rule without a threshold', () => {
+    const env = withRules();
+    const rule = env.engine.createRule({ name: 'flap', metric: 'state', operator: 'changed' });
+    expect(rule.threshold).toBeNull();
+  });
+
+  it('updates a rule, refuses name clashes and unknown ids', () => {
+    const env = withRules();
+    const first = env.engine.createRule({ name: 'one', metric: 'latency_ms', operator: 'gt', threshold: 100 });
+    const second = env.engine.createRule({ name: 'two', metric: 'latency_ms', operator: 'gt', threshold: 200 });
+    const updated = env.engine.updateRule(first.id, { threshold: 900 });
+    expect(updated.threshold).toBe(900);
+    expect(updated.name).toBe('one');
+    try {
+      env.engine.updateRule(second.id, { name: 'one' });
+      expect.unreachable('clashing rename should be refused');
+    } catch (error) {
+      expect(error.code).toBe('CONFLICT');
+      expect(error.status).toBe(409);
+    }
+    try {
+      env.engine.updateRule('missing-id', { threshold: 1 });
+      expect.unreachable('unknown rule update should be refused');
+    } catch (error) {
+      expect(error.code).toBe('NOT_FOUND');
+      expect(error.status).toBe(404);
+    }
+  });
+
+  it('deletes a rule and its firings; unknown id gives NOT_FOUND', () => {
+    const env = withRules();
+    const rule = env.engine.createRule({ name: 'gone', metric: 'latency_ms', operator: 'gt', threshold: 50 });
+    env.push('svc', { latencyMs: 500 });
+    env.engine.evaluate();
+    expect(env.firings()).toBe(1);
+    env.engine.deleteRule(rule.id);
+    expect(env.engine.listRules()).toHaveLength(0);
+    expect(env.firings()).toBe(0);
+    try {
+      env.engine.deleteRule(rule.id);
+      expect.unreachable('second delete should be refused');
+    } catch (error) {
+      expect(error.code).toBe('NOT_FOUND');
+      expect(error.status).toBe(404);
+    }
+  });
+});
+
+describe('evaluation', () => {
+  it('fires on latency threshold, persists the firing and audits it', () => {
+    const env = withRules();
+    const rule = env.engine.createRule({ name: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    const sample = env.push('alpha', { latencyMs: 800 });
+    const results = env.engine.evaluate();
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ ruleId: rule.id, serviceId: 'alpha', sampleId: sample.id, fires: true });
+    expect(env.firings()).toBe(1);
+    const rows = env.auditRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actor: 'system', action: 'rule.fired', target: rule.id });
+    expect(JSON.parse(rows[0].detail)).toMatchObject({
+      metric: 'latency_ms', operator: 'gt', threshold: 500, sampleId: sample.id
+    });
+  });
+
+  it('dedupes: never fires twice for the same sample id', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    env.push('alpha', { latencyMs: 800 });
+    env.engine.evaluate();
+    const second = env.engine.evaluate(); // same latest sample -> deduped
+    expect(second).toHaveLength(0);
+    expect(env.firings()).toBe(1);
+    const fresh = env.push('alpha', { latencyMs: 900 }); // new sample id -> fires again
+    const third = env.engine.evaluate();
+    expect(third).toHaveLength(1);
+    expect(third[0].sampleId).toBe(fresh.id);
+    expect(env.firings()).toBe(2);
+  });
+
+  it('state eq/ne compares strings', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'down-alert', metric: 'state', operator: 'eq', threshold: 'down' });
+    env.push('alpha', { state: 'up' });
+    expect(env.engine.evaluate()[0].fires).toBe(false);
+    expect(env.firings()).toBe(0);
+    env.push('alpha', { state: 'down' });
+    expect(env.engine.evaluate()[0].fires).toBe(true);
+    expect(env.firings()).toBe(1);
+  });
+
+  it('changed operator detects up<->down transitions', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'flap', metric: 'state', operator: 'changed' });
+    env.push('alpha', { state: 'up' });
+    expect(env.engine.evaluate()[0].fires).toBe(false); // only one sample yet
+    env.push('alpha', { state: 'down' });
+    expect(env.engine.evaluate()[0].fires).toBe(true); // transition fired
+    expect(env.firings()).toBe(1);
+  });
+
+  it('changed operator stays quiet when states are stable', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'flap', metric: 'state', operator: 'changed' });
+    env.push('alpha', { state: 'up' });
+    env.push('alpha', { state: 'up' });
+    expect(env.engine.evaluate()[0].fires).toBe(false);
+    expect(env.firings()).toBe(0);
+  });
+
+  it('dry-run computes would-fire results without persisting or auditing', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'slow', metric: 'latency_ms', operator: 'gt', threshold: 500 });
+    env.push('alpha', { latencyMs: 800 });
+    const results = env.engine.evaluate({ dryRun: true });
+    expect(results).toHaveLength(1);
+    expect(results[0].fires).toBe(true);
+    expect(env.firings()).toBe(0);
+    expect(env.auditRows()).toHaveLength(0);
+  });
+
+  it('scopes rules by service_id and applies null-service rules everywhere', () => {
+    const env = withRules();
+    env.engine.createRule({ name: 'alpha-only', metric: 'latency_ms', operator: 'gt', threshold: 100, service_id: 'alpha' });
+    env.engine.createRule({ name: 'everywhere', metric: 'latency_ms', operator: 'gt', threshold: 100 });
+    env.push('alpha', { latencyMs: 500 });
+    env.push('beta', { latencyMs: 500 });
+    const results = env.engine.evaluate();
+    expect(results).toHaveLength(3);
+    const alphaOnly = results.filter((r) => r.ruleName === 'alpha-only');
+    expect(alphaOnly).toHaveLength(1);
+    expect(alphaOnly[0].serviceId).toBe('alpha');
+    expect(results.filter((r) => r.ruleName === 'everywhere')).toHaveLength(2);
+    // Explicit serviceId narrows evaluation to that service only.
+    const betaResults = env.engine.evaluate({ dryRun: true, serviceId: 'beta' });
+    expect(betaResults.every((r) => r.serviceId === 'beta'));
+    expect(betaResults.some((r) => r.ruleName === 'alpha-only')).toBe(false);
+  });
+});

@@ -1452,8 +1452,124 @@
       if (boardsPanel) boardsPanel.hidden = which !== 'boards';
       var intPanel = document.getElementById('admin-panel-integrations');
       if (intPanel) intPanel.hidden = which !== 'integrations';
+      var topoPanel = document.getElementById('admin-panel-topology');
+      if (topoPanel) {
+        topoPanel.hidden = which !== 'topology';
+        if (which === 'topology') buildAdminTopology();
+      }
     });
   });
+
+  /* ---------- admin: read-only topology tab ---------- */
+  var adminTopoLoaded = false;
+
+  function topoTrunc(text, max) {
+    return text.length > max ? text.slice(0, max - 1) + '…' : text;
+  }
+
+  function renderAdminTopology(svg, nodes, edges) {
+    var NS = 'http://www.w3.org/2000/svg';
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    /* Deterministic layout: sort nodes by id, then place them evenly on a circle. */
+    var sorted = nodes.filter(function (n) { return n && n.id !== undefined && n.id !== null; })
+      .slice()
+      .sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+    var W = 900, H = 560, cx = W / 2, cy = H / 2;
+    var radius = Math.min(W, H) / 2 - 80;
+    var pos = Object.create(null);
+    sorted.forEach(function (node, i) {
+      var angle = sorted.length === 1 ? -Math.PI / 2 : (2 * Math.PI * i) / sorted.length - Math.PI / 2;
+      pos[String(node.id)] = { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
+    });
+    var edgesLayer = document.createElementNS(NS, 'g');
+    var nodesLayer = document.createElementNS(NS, 'g');
+    svg.appendChild(edgesLayer);
+    svg.appendChild(nodesLayer);
+    edges.forEach(function (edge) {
+      if (!edge) return;
+      var a = pos[String(edge.sourceNodeId)];
+      var b = pos[String(edge.targetNodeId)];
+      if (!a || !b) return;
+      var line = document.createElementNS(NS, 'line');
+      line.setAttribute('x1', a.x.toFixed(1));
+      line.setAttribute('y1', a.y.toFixed(1));
+      line.setAttribute('x2', b.x.toFixed(1));
+      line.setAttribute('y2', b.y.toFixed(1));
+      line.setAttribute('class', edge.verified ? 'topo-edge is-verified' : 'topo-edge is-inferred');
+      var tip = document.createElementNS(NS, 'title');
+      tip.textContent = (edge.relation || 'link') + ' · ' + (edge.verified ? 'verified' : 'inferred') +
+        (edge.evidence ? ' · ' + edge.evidence : '');
+      line.appendChild(tip);
+      edgesLayer.appendChild(line);
+    });
+    sorted.forEach(function (node) {
+      var p = pos[String(node.id)];
+      var g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', node.source === 'discovered' ? 'topo-node is-discovered' : 'topo-node');
+      var circle = document.createElementNS(NS, 'circle');
+      circle.setAttribute('cx', p.x.toFixed(1));
+      circle.setAttribute('cy', p.y.toFixed(1));
+      circle.setAttribute('r', '26');
+      g.appendChild(circle);
+      var name = document.createElementNS(NS, 'text');
+      name.setAttribute('x', p.x.toFixed(1));
+      name.setAttribute('y', (p.y + 42).toFixed(1));
+      name.setAttribute('text-anchor', 'middle');
+      name.textContent = topoTrunc(String(node.name || node.id), 24);
+      g.appendChild(name);
+      var kind = document.createElementNS(NS, 'text');
+      kind.setAttribute('class', 'topo-kind');
+      kind.setAttribute('x', p.x.toFixed(1));
+      kind.setAttribute('y', (p.y + 54).toFixed(1));
+      kind.setAttribute('text-anchor', 'middle');
+      kind.textContent = String(node.kind || 'node') + ' · ' + (node.source === 'discovered' ? 'discovered' : 'declared');
+      g.appendChild(kind);
+      var meta = [];
+      if (Array.isArray(node.labels) && node.labels.length) meta.push('labels: ' + node.labels.join(', '));
+      if (Array.isArray(node.tags) && node.tags.length) meta.push('tags: ' + node.tags.join(', '));
+      var tip = document.createElementNS(NS, 'title');
+      tip.textContent = String(node.name || node.id) + (meta.length ? ' — ' + meta.join(' · ') : '');
+      g.appendChild(tip);
+      nodesLayer.appendChild(g);
+    });
+  }
+
+  function buildAdminTopology() {
+    if (adminTopoLoaded) return;
+    adminTopoLoaded = true;
+    var statusEl = document.getElementById('admin-topo-status');
+    var statsEl = document.getElementById('admin-topo-stats');
+    var svg = document.getElementById('admin-topology-svg');
+    if (!svg) return;
+    if (statusEl) statusEl.textContent = 'Loading topology…';
+    Promise.all([
+      fetch('/api/v1/topology/nodes', { credentials: 'include' }),
+      fetch('/api/v1/topology/edges', { credentials: 'include' })
+    ]).then(function (responses) {
+      if (responses[0].status === 401 || responses[1].status === 401) {
+        if (statusEl) statusEl.textContent = 'Sign in with an admin account to view the network topology.';
+        return null;
+      }
+      if (!responses[0].ok || !responses[1].ok) throw new Error('Topology request failed');
+      return Promise.all([responses[0].json(), responses[1].json()]);
+    }).then(function (data) {
+      if (!data) return;
+      var nodes = Array.isArray(data[0].nodes) ? data[0].nodes : [];
+      var edges = Array.isArray(data[1].edges) ? data[1].edges : [];
+      renderAdminTopology(svg, nodes, edges);
+      if (statusEl) statusEl.textContent = '';
+      if (statsEl) {
+        var verified = 0;
+        edges.forEach(function (e) { if (e && e.verified) verified += 1; });
+        statsEl.textContent = nodes.length + (nodes.length === 1 ? ' node' : ' nodes') + ' · ' +
+          edges.length + (edges.length === 1 ? ' edge' : ' edges') + ' · ' +
+          verified + ' verified · ' + (edges.length - verified) + ' inferred';
+      }
+    }).catch(function () {
+      if (statusEl) statusEl.textContent = 'Could not load the topology — please try again later.';
+    });
+  }
+
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
     window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
   }

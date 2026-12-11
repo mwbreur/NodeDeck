@@ -340,6 +340,7 @@
             <button class="admin-tab" data-tab="alerts" type="button" role="tab">Alerts</button>
             <button class="admin-tab" data-tab="boards" type="button" role="tab">Boards</button>
             <button class="admin-tab" data-tab="integrations" type="button" role="tab">Integrations</button>
+            <button class="admin-tab" data-tab="topology" type="button" role="tab">Topology</button>
         </nav>
         <div class="admin-body">
             <p class="admin-note" style="margin:0 0 14px">🔒 <strong>No password needed — and nothing to steal.</strong> This panel edits only your own copy of the page: changes live in this browser's local storage, are never sent to a server, and no other visitor is affected. “Reset to defaults” brings the originals back.</p>
@@ -365,6 +366,18 @@
             <div class="admin-panel" id="admin-panel-alerts" role="tabpanel" hidden></div>
             <div class="admin-panel" id="admin-panel-boards" role="tabpanel" hidden></div>
             <div class="admin-panel" id="admin-panel-integrations" role="tabpanel" hidden></div>
+            <div class="admin-panel" id="admin-panel-topology" role="tabpanel" hidden>
+                <p class="admin-hint">Read-only view of the network topology. Nodes marked <strong>declared</strong> were configured manually; <strong>discovered</strong> nodes were found automatically. Solid links are verified (backed by evidence); dashed links are inferred. Nothing in this panel can be edited.</p>
+                <p class="admin-note" id="admin-topo-status" role="status">Loading topology…</p>
+                <div class="admin-topo-frame">
+                    <svg id="admin-topology-svg" viewBox="0 0 900 560" role="img" aria-label="Network topology graph (read-only)"></svg>
+                    <div class="admin-topo-legend" aria-hidden="true">
+                        <span class="legend-item"><span class="legend-line legend-verified"></span>Verified</span>
+                        <span class="legend-item"><span class="legend-line legend-inferred"></span>Inferred</span>
+                    </div>
+                </div>
+                <p class="admin-note" id="admin-topo-stats"></p>
+            </div>
         </div>
         <footer class="admin-foot">
             <span class="admin-note" id="admin-status"></span>
@@ -403,7 +416,7 @@
     <script src="notify.js?v=1"></script>
     <script src="boards.js?v=1"></script>
     <script src="integrations.js?v=2"></script>
-   <script src="app.js?v=25"></script>
+   <script src="app.js?v=26"></script>
 
 </body>
 </html>
