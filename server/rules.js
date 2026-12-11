@@ -6,8 +6,13 @@
 // stays decoupled from the store. A dry-run evaluation computes would-fire
 // results WITHOUT inserting firings and WITHOUT audit records; a real
 // evaluation persists firings and audits each firing as actor 'system'.
-// Dedupe: a rule never fires twice against the same sample id (checked via
-// the most recent rule_firings row), which protects against scheduler spam.
+// Dedupe (issue #29): firings are unique per (rule_id, service_id, sample_id),
+// enforced by a unique index (schema v4). Each service keeps an independent
+// dedupe cursor, inserts are idempotent (a uniqueness conflict means the
+// sample was already processed — no duplicate firing, no duplicate audit),
+// and evaluation order never affects results. History-retention semantics:
+// editing a rule never resets its dedupe history; deleting a rule purges its
+// firings; firings of removed services are retained as-is.
 
 const crypto = require('node:crypto');
 
@@ -72,6 +77,11 @@ function validateSpec(spec) {
 
   let threshold = spec.threshold !== undefined ? spec.threshold : null;
   if (operator === 'changed') {
+    // Issue #31: 'changed' compares the selected metric across samples and
+    // takes no threshold; an explicit threshold is an invalid combination.
+    if (spec.threshold !== undefined && spec.threshold !== null) {
+      invalid('Operator "changed" does not accept a threshold; it compares the selected metric across samples.');
+    }
     threshold = null;
   } else if (threshold == null || threshold === '') {
     invalid('Threshold is required for operator "' + operator + '".');
@@ -160,7 +170,11 @@ function createRuleEngine(deps) {
       metric: patch.metric !== undefined ? patch.metric : current.metric,
       operator: patch.operator !== undefined ? patch.operator : current.operator,
       service_id: patch.service_id !== undefined ? patch.service_id : current.service_id,
-      threshold: patch.threshold !== undefined ? patch.threshold : current.threshold,
+      // Switching to 'changed' drops any carried-over threshold unless the
+      // patch explicitly supplies one (which validateSpec then rejects).
+      threshold: patch.threshold !== undefined ? patch.threshold
+        : ((patch.operator !== undefined ? patch.operator : current.operator) === 'changed'
+          ? null : current.threshold),
       action: patch.action !== undefined ? patch.action : current.action,
       params: patch.params !== undefined ? patch.params : currentParams,
       enabled: patch.enabled !== undefined ? patch.enabled : !!current.enabled
@@ -188,12 +202,12 @@ function createRuleEngine(deps) {
     return rule;
   }
 
-  // Most recent firing's sample_id for one rule (dedupe source of truth).
-  function latestFiringSampleId(ruleId) {
-    const row = db.prepare(
-      'SELECT sample_id FROM rule_firings WHERE rule_id = ? ORDER BY id DESC LIMIT 1'
-    ).get(ruleId);
-    return row ? row.sample_id : null;
+  // Issue #29 dedupe source of truth: has THIS (rule, service, sample)
+  // already fired? Per-service cursors stay independent of each other.
+  function alreadyFired(ruleId, serviceId, sampleId) {
+    return !!db.prepare(
+      'SELECT 1 FROM rule_firings WHERE rule_id = ? AND service_id = ? AND sample_id = ?'
+    ).get(ruleId, serviceId, sampleId);
   }
 
   function resolveTargets(serviceId) {
@@ -215,10 +229,28 @@ function createRuleEngine(deps) {
       : (sample.status_code !== undefined ? sample.status_code : null);
   }
 
-  function ruleMatches(rule, sample, pair) {
+  // Type-aware equality for metric change detection (issue #31): numbers
+  // compare numerically, strings strictly, and a number/string mix compares
+  // by numeric value when both parse as finite numbers.
+  function metricValuesEqual(a, b) {
+    if (typeof a === 'number' || typeof b === 'number') {
+      const na = Number(a);
+      const nb = Number(b);
+      if (Number.isFinite(na) && Number.isFinite(nb)) return na === nb;
+    }
+    return a === b;
+  }
+
+  // Issue #31: 'changed' compares the SELECTED metric between the previous
+  // and the current sample — never an implicit state transition. Null or
+  // missing values on either side mean "unknown" and never fire.
+  function ruleMatches(rule, sample, previousSample) {
     if (rule.operator === 'changed') {
-      if (!pair || pair.length < 2) return false;
-      return pair[0].state !== pair[pair.length - 1].state;
+      if (!previousSample) return false;
+      const previous = sampleValue(rule.metric, previousSample);
+      const current = sampleValue(rule.metric, sample);
+      if (previous == null || current == null) return false;
+      return !metricValuesEqual(previous, current);
     }
     const value = sampleValue(rule.metric, sample);
     if (value == null) return false; // missing data never fires
@@ -244,10 +276,18 @@ function createRuleEngine(deps) {
         if (rule.service_id != null && rule.service_id !== target) continue;
         const sample = getLatestSample(target);
         if (!sample) continue;
-        // Dedupe across scheduler cycles: never fire twice on one sample id.
-        if (latestFiringSampleId(rule.id) === sample.id) continue;
-        const pair = rule.operator === 'changed' ? getLastTwoSamples(target) : null;
-        const fires = ruleMatches(rule, sample, pair);
+        // Issue #29: per-(rule, service, sample) dedupe cursor — independent
+        // per service, so one service's samples never affect another's.
+        if (alreadyFired(rule.id, target, sample.id)) continue;
+        let previous = null;
+        if (rule.operator === 'changed') {
+          const pair = typeof getLastTwoSamples === 'function' ? getLastTwoSamples(target) : [];
+          if (Array.isArray(pair) && pair.length >= 2) {
+            // Order-agnostic: pick the paired sample that is NOT the current one.
+            previous = pair.find((entry) => entry && entry.id !== sample.id) || null;
+          }
+        }
+        const fires = ruleMatches(rule, sample, previous);
         results.push({
           ruleId: rule.id,
           ruleName: rule.name,
@@ -259,16 +299,20 @@ function createRuleEngine(deps) {
           fires
         });
         if (fires && !dryRun) {
-          db.prepare(
-            'INSERT INTO rule_firings (rule_id, fired_at, sample_id, detail) VALUES (?, ?, ?, ?)'
-          ).run(rule.id, isoTime(now()), sample.id, JSON.stringify({
+          // Idempotent insert (issue #29): the unique index makes a repeated
+          // evaluation a no-op; a conflict means "already processed", so no
+          // duplicate firing and no duplicate audit record.
+          const inserted = db.prepare(
+            'INSERT OR IGNORE INTO rule_firings (rule_id, fired_at, sample_id, service_id, detail) ' +
+            'VALUES (?, ?, ?, ?, ?)'
+          ).run(rule.id, isoTime(now()), sample.id, target, JSON.stringify({
             metric: rule.metric,
             operator: rule.operator,
             threshold: rule.threshold,
             sampleId: sample.id,
             serviceId: target
           }));
-          if (audit) {
+          if (inserted.changes > 0 && audit) {
             audit.record({
               actor: 'system',
               action: 'rule.fired',

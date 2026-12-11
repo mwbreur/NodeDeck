@@ -86,7 +86,7 @@ describe('backup roundtrip', () => {
     expect(manifest.format).toBe('nodedeck-backup');
     expect(manifest.manifestVersion).toBe(1);
     expect(manifest.appVersion).toBe('1.0.0');
-    expect(manifest.schemaVersion).toBe(3);
+    expect(manifest.schemaVersion).toBe(4);
     expect(manifest.secretsIncluded).toBe(false);
     expect(manifest.nodeVersion).toBe(process.version);
     expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -97,13 +97,13 @@ describe('backup roundtrip', () => {
     expect(listed).toHaveLength(1);
     expect(listed[0].dbFile).toBe(manifest.dbFile);
 
-    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 3 });
-    expect(validated.schemaVersion).toBe(3);
+    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 4 });
+    expect(validated.schemaVersion).toBe(4);
 
     const targetDir = tempDir('nodedeck-target-');
     const summary = restoreBackup({ dbPath: join(backupsDir, manifest.dbFile), manifest: validated, dataDir: targetDir });
     expect(summary.restoredFrom).toContain(manifest.dbFile);
-    expect(summary.schemaVersion).toBe(3);
+    expect(summary.schemaVersion).toBe(4);
 
     // Data survives the swap: services and history samples are all there.
     const restored = openDatabase(targetDir);
@@ -112,7 +112,7 @@ describe('backup roundtrip', () => {
     expect(services.map((s) => s.id)).toEqual(['nas', 'router']);
     expect(store.historyFor('router', 10)).toHaveLength(1);
     expect(store.historyFor('nas', 10)[0].error).toBe('timeout');
-    expect(getSchemaVersion(restored)).toBe(3);
+    expect(getSchemaVersion(restored)).toBe(4);
   });
 
   it('listBackups sorts newest-first and skips corrupt/orphan entries defensively', () => {
@@ -406,7 +406,7 @@ describe('HTTP backup API roundtrip', () => {
       expect(created.status).toBe(201);
       const manifest = await created.json();
       expect(manifest.format).toBe('nodedeck-backup');
-      expect(manifest.schemaVersion).toBe(3);
+      expect(manifest.schemaVersion).toBe(4);
       expect(manifest.secretsIncluded).toBe(false);
 
       // List it.
@@ -434,7 +434,7 @@ describe('HTTP backup API roundtrip', () => {
       });
       expect(imported.status).toBe(201);
       const importedManifest = await imported.json();
-      expect(importedManifest.schemaVersion).toBe(3);
+      expect(importedManifest.schemaVersion).toBe(4);
       expect(importedManifest.secretsIncluded).toBe(false);
 
       // Restore the original snapshot over the live data dir.
@@ -445,13 +445,13 @@ describe('HTTP backup API roundtrip', () => {
       });
       expect(restored.status).toBe(200);
       const summary = await restored.json();
-      expect(summary.schemaVersion).toBe(3);
+      expect(summary.schemaVersion).toBe(4);
       expect(summary.restoredFrom).toContain(manifest.dbFile);
 
       // The swapped file is a valid v3 database on disk.
       const check = new DatabaseSync(join(dataDir, 'nodedeck.db'), { readOnly: true });
       const row = check.prepare('SELECT MAX(version) AS version FROM schema_migrations').get();
-      expect(row.version).toBe(3);
+      expect(row.version).toBe(4);
       check.close();
 
       // Unknown restore name -> 404.

@@ -145,6 +145,34 @@ const MIGRATIONS = [
       );
     }
   }
+  ,
+  {
+    // Issue #29: rule firings deduplicated independently per (rule, service,
+    // sample). Adds service_id to rule_firings, backfills it from
+    // history_samples for rows whose sample still exists, collapses any
+    // pre-existing duplicate (rule, service, sample) rows keeping the oldest,
+    // then enforces durability with a unique index so concurrent evaluators
+    // cannot double-fire.
+    version: 4,
+    up(db) {
+      db.exec('ALTER TABLE rule_firings ADD COLUMN service_id TEXT');
+      db.exec(
+        'UPDATE rule_firings SET service_id = (' +
+        'SELECT hs.service_id FROM history_samples hs WHERE hs.id = rule_firings.sample_id) ' +
+        'WHERE service_id IS NULL AND sample_id IS NOT NULL'
+      );
+      db.exec(
+        'DELETE FROM rule_firings ' +
+        'WHERE sample_id IS NOT NULL AND id NOT IN (' +
+        'SELECT MIN(id) FROM rule_firings WHERE sample_id IS NOT NULL ' +
+        'GROUP BY rule_id, service_id, sample_id)'
+      );
+      db.exec(
+        'CREATE UNIQUE INDEX idx_firings_rule_service_sample ' +
+        'ON rule_firings (rule_id, service_id, sample_id)'
+      );
+    }
+  }
 ];
 
 module.exports = { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS, DB_FILENAME };
