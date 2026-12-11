@@ -14,7 +14,8 @@ function createScheduler(options) {
   let timer = null;
   // Readiness lifecycle: idle -> starting -> ready -> stopped.
   let state = 'idle';
-  let cycleRunning = false;
+  // Keep the promise for the actual active cycle stable. Timer ticks must
+  // never replace it with a resolved promise while work is still in flight.
   let currentCycle = null;
   let activeController = null;
   let inFlight = 0;
@@ -29,13 +30,15 @@ function createScheduler(options) {
     return !Number.isFinite(checkedAt) || Date.now() - checkedAt >= service.intervalMs;
   }
 
-  async function runCycle() {
-    if (cycleRunning || state === 'stopped') return;
-    cycleRunning = true;
-    const startedAt = Date.now();
-    const controller = new AbortController();
-    activeController = controller;
-    try {
+  function runCycle() {
+    if (state === 'stopped') return Promise.resolve();
+    if (currentCycle) return currentCycle;
+
+    const cycle = (async () => {
+      const startedAt = Date.now();
+      const controller = new AbortController();
+      activeController = controller;
+      try {
       const latest = store.latestSamples();
       const due = services.filter((service) => isDue(service, latest));
       // Keep probes concurrent enough for larger dashboards without allowing an
@@ -61,11 +64,20 @@ function createScheduler(options) {
     } catch (error) {
       failures += 1;
       console.error('[NodeDeck] probe cycle failed:', error.message);
-    } finally {
-      cycleRunning = false;
-      activeController = null;
-      if (state === 'starting') state = 'ready';
-    }
+      } finally {
+        activeController = null;
+        if (state === 'starting') state = 'ready';
+      }
+    })();
+
+    currentCycle = cycle;
+    // Clear only after this exact cycle settles; a later cycle must not be
+    // cleared by an earlier promise's completion handler.
+    const clearCycle = () => {
+      if (currentCycle === cycle) currentCycle = null;
+    };
+    cycle.then(clearCycle, clearCycle);
+    return cycle;
   }
 
   function setServices(next) {
@@ -75,9 +87,9 @@ function createScheduler(options) {
   function start() {
     if (timer) return;
     state = 'starting';
-    timer = setInterval(() => { currentCycle = runCycle(); }, tickMs);
+    timer = setInterval(() => { void runCycle(); }, tickMs);
     timer.unref();
-    currentCycle = runCycle();
+    void runCycle();
   }
 
   // Stop ticking, abort any in-flight probes and settle the running cycle.
@@ -88,7 +100,7 @@ function createScheduler(options) {
       timer = null;
     }
     if (activeController) activeController.abort();
-    return currentCycle ? currentCycle.then(() => {}) : Promise.resolve();
+    return currentCycle || Promise.resolve();
   }
 
   function metrics() {
