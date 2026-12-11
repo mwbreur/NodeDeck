@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="tokens.css?v=1">
-    <link rel="stylesheet" href="style.css?v=16">
+    <link rel="stylesheet" href="style.css?v=17">
     <link rel="icon" type="image/jpeg" href="icons/nodedeck-logo.jpg">
     <link rel="manifest" href="manifest.webmanifest">
 </head>
@@ -367,16 +367,58 @@
             <div class="admin-panel" id="admin-panel-boards" role="tabpanel" hidden></div>
             <div class="admin-panel" id="admin-panel-integrations" role="tabpanel" hidden></div>
             <div class="admin-panel" id="admin-panel-topology" role="tabpanel" hidden>
-                <p class="admin-hint">Read-only view of the network topology. Nodes marked <strong>declared</strong> were configured manually; <strong>discovered</strong> nodes were found automatically. Solid links are verified (backed by evidence); dashed links are inferred. Nothing in this panel can be edited.</p>
-                <p class="admin-note" id="admin-topo-status" role="status">Loading topology…</p>
-                <div class="admin-topo-frame">
-                    <svg id="admin-topology-svg" viewBox="0 0 900 560" role="img" aria-label="Network topology graph (read-only)"></svg>
-                    <div class="admin-topo-legend" aria-hidden="true">
-                        <span class="legend-item"><span class="legend-line legend-verified"></span>Verified</span>
-                        <span class="legend-item"><span class="legend-line legend-inferred"></span>Inferred</span>
-                    </div>
+                <p class="admin-hint">Interactive topology map. Drag nodes to arrange them (your layout is saved per browser), click or press Enter on a node for details and annotations. Discovered facts stay separate from your annotations — annotations live under a reserved “annotation” key and never rewrite discovery data. Discovery stays read-only: this map never triggers discovery and never infers links from shared subnet membership; the only way to add a link is an explicit “custom link” action.</p>
+                <div class="topo-toolbar" role="toolbar" aria-label="Topology map controls">
+                    <input class="topo-search" id="topo-search" type="search" placeholder="Search nodes…" aria-label="Search topology nodes">
+                    <select id="topo-filter-kind" aria-label="Filter by kind">
+                        <option value="">All kinds</option>
+                        <option value="host">host</option><option value="container">container</option>
+                        <option value="service">service</option><option value="network">network</option>
+                        <option value="device">device</option><option value="other">other</option>
+                    </select>
+                    <select id="topo-filter-source" aria-label="Filter by source">
+                        <option value="">All sources</option>
+                        <option value="manual">manual</option><option value="discovery">discovered</option><option value="adapter">adapter</option>
+                    </select>
+                    <select id="topo-filter-group" aria-label="Filter by group"><option value="">All groups</option></select>
+                    <select id="topo-filter-status" aria-label="Filter by status"><option value="">All statuses</option></select>
+                    <select id="topo-filter-subnet" aria-label="Filter by subnet"><option value="">All subnets</option></select>
+                    <select id="topo-filter-vlan" aria-label="Filter by VLAN"><option value="">All VLANs</option></select>
+                    <button class="admin-btn sm" id="topo-fit" type="button" title="Fit the graph to the screen (F)">Fit</button>
+                    <button class="admin-btn sm ghost" id="topo-zoom-in" type="button" title="Zoom in (+)" aria-label="Zoom in">+</button>
+                    <button class="admin-btn sm ghost" id="topo-zoom-out" type="button" title="Zoom out (−)" aria-label="Zoom out">−</button>
+                    <button class="admin-btn sm ghost" id="topo-reset-layout" type="button" title="Discard saved positions and re-run automatic layout">Reset layout</button>
+                    <button class="admin-btn sm ghost" id="topo-refresh" type="button" title="Re-fetch nodes and edges (read-only)">Refresh</button>
+                    <button class="admin-btn sm ghost" id="topo-export" type="button" title="Download layout + annotations as JSON">Export JSON</button>
+                    <button class="admin-btn sm ghost" id="topo-import" type="button" title="Import a previously exported topology JSON">Import JSON</button>
+                    <input type="file" id="topo-import-file" accept=".json,application/json" hidden>
                 </div>
-                <p class="admin-note" id="admin-topo-stats"></p>
+                <p class="admin-note" id="topo-status" role="status">Loading topology…</p>
+                <div class="topo-stage">
+                    <div class="topo-canvas-wrap">
+                        <svg id="topo-canvas" viewBox="0 0 1200 700" tabindex="0" role="application"
+                             aria-label="Interactive network topology map. Arrow keys move between nodes, Enter opens details, Escape closes details, plus and minus zoom, F fits to screen, slash jumps to search. Drag the background to pan, drag a node to reposition it.">
+                            <g id="topo-world">
+                                <g id="topo-groups"></g>
+                                <g id="topo-edges"></g>
+                                <g id="topo-nodes"></g>
+                            </g>
+                        </svg>
+                        <div class="topo-legend" aria-hidden="true">
+                            <span class="legend-item"><span class="legend-line legend-verified"></span>Verified</span>
+                            <span class="legend-item"><span class="legend-line legend-inferred"></span>Inferred</span>
+                            <span class="legend-item"><span class="legend-line legend-manual"></span>Manual link</span>
+                        </div>
+                    </div>
+                    <aside class="topo-drawer" id="topo-drawer" aria-label="Node details" hidden>
+                        <header class="topo-drawer-head">
+                            <h3 id="topo-drawer-title">Node</h3>
+                            <button class="admin-btn sm ghost" id="topo-drawer-close" type="button" aria-label="Close node details">✕</button>
+                        </header>
+                        <div class="topo-drawer-body" id="topo-drawer-body" aria-live="polite"></div>
+                    </aside>
+                </div>
+                <p class="admin-note" id="topo-stats"></p>
             </div>
         </div>
         <footer class="admin-foot">
@@ -416,7 +458,8 @@
     <script src="notify.js?v=1"></script>
     <script src="boards.js?v=1"></script>
     <script src="integrations.js?v=2"></script>
-   <script src="app.js?v=26"></script>
+   <script src="topology-map.js?v=1"></script>
+   <script src="app.js?v=27"></script>
 
 </body>
 </html>
