@@ -29,6 +29,7 @@ const { createRuleEngine } = require('./rules');
 const { createActionRegistry } = require('./actions');
 const { createOutbox } = require('./outbox');
 const { createNotifier } = require('./notifier');
+const { createIncidents } = require('./incidents');
 const { serveStatic } = require('./static');
 const {
   BackupError,
@@ -116,13 +117,20 @@ async function main() {
   const outboxInstance = createOutbox({ db });
   const notifier = createNotifier({ outbox: outboxInstance, audit: auditInstance });
 
-  // Issue #30: after each probe cycle, evaluate rules for ONLY the services
-  // whose samples were persisted this cycle, then drain the notification
-  // outbox. The scheduler contains hook failures so scheduling never dies.
+  // Issue #35: incident lifecycle derived from sustained failure/recovery
+  // transitions of persisted samples; lifecycle ops audit through the shared
+  // audit instance.
+  const incidentsInstance = createIncidents({ db, audit: auditInstance });
+
+  // Issue #30/#35: after each probe cycle, derive incidents for ONLY the
+  // services whose samples were persisted this cycle, evaluate rules for them,
+  // then drain the notification outbox. The scheduler contains hook failures
+  // so scheduling never dies.
   const scheduler = createScheduler({
     store,
     probeFn: probe,
     onCycleComplete: async (serviceIds) => {
+      incidentsInstance.derive(serviceIds);
       ruleEngine.evaluate({ serviceIds });
       await notifier.dispatchOnce(10);
     }
@@ -240,6 +248,7 @@ async function main() {
     discovery,
     actions: actionRegistry,
     rules: ruleEngine,
+    incidents: incidentsInstance,
     audit: auditInstance,
     outbox: outboxInstance,
     kiosk: KIOSK_MODE,

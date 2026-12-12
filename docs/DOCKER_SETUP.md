@@ -189,7 +189,7 @@ Persistence is SQLite via Node's built-in `node:sqlite` module — no external
 dependencies. The schema is versioned: a `schema_migrations` table records
 applied versions, each migration runs inside its own transaction, and a failing
 migration rolls back completely so the database stays at the previous version.
-Current schema version: 5.
+Current schema version: 6.
 
 - v1: `services`, bounded `history_samples`, `meta`
 - v2: `accounts`, `sessions`, `vault_entries`, `audit_log`
@@ -199,6 +199,10 @@ Current schema version: 5.
 - v5: adds `rule_outbox` — the durable notification delivery queue for auto-run
   rules, with foreign keys to `event_rules`/`rule_firings`, a unique index on
   (firing_id, channel) for idempotent enqueue, and a due-index for dispatch
+- v6: adds `incidents`, `incident_events` and `incident_links` — the incident
+  lifecycle store: derived outage rows, an append-only event log auditing every
+  acknowledge/assign/annotate/resolve/reopen, and evidence links back to rule
+  firings and probe samples so uptime reports stay reproducible
 
 Configuration semantics: when `config/services.json` is mounted, it is
 validated and seeded into the database; editing the file (mtime change)

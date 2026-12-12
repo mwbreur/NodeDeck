@@ -197,8 +197,42 @@ const MIGRATIONS = [
         'created_at TEXT NOT NULL, ' +
         'delivered_at TEXT)'
       );
-      db.exec('CREATE UNIQUE INDEX idx_outbox_firing_channel ON rule_outbox (firing_id, channel)');
-      db.exec('CREATE INDEX idx_outbox_status_due ON rule_outbox (status, next_attempt_at)');
+     db.exec('CREATE UNIQUE INDEX idx_outbox_firing_channel ON rule_outbox (firing_id, channel)');
+     db.exec('CREATE INDEX idx_outbox_status_due ON rule_outbox (status, next_attempt_at)');
+   }
+ }
+  ,
+  {
+    // Issue #35: incident lifecycle. Incidents derived from sustained
+    // failure/recovery transitions, an append-only event log auditing every
+    // acknowledge/assign/annotate/resolve/reopen, and evidence links back to
+    // rule firings and notification deliveries so reports stay reproducible
+    // from retained samples.
+    version: 6,
+    up(db) {
+      db.exec(
+        'CREATE TABLE incidents (' +
+        'id TEXT PRIMARY KEY, service_id TEXT NOT NULL REFERENCES services(id), ' +
+        'started_at TEXT NOT NULL, ended_at TEXT, cause TEXT, group_key TEXT, ' +
+        'status TEXT NOT NULL DEFAULT \'open\' CHECK (status IN (\'open\', \'acknowledged\', \'resolved\')), ' +
+        'acknowledged_by TEXT, acknowledged_at TEXT, assigned_to TEXT, ' +
+        'resolved_at TEXT, resolved_by TEXT, reopened_count INTEGER NOT NULL DEFAULT 0, ' +
+        'created_at TEXT NOT NULL, updated_at TEXT NOT NULL)'
+      );
+      db.exec('CREATE INDEX idx_incidents_service_started ON incidents (service_id, started_at)');
+      db.exec('CREATE INDEX idx_incidents_status ON incidents (status)');
+      db.exec(
+        'CREATE TABLE incident_events (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL REFERENCES incidents(id), ' +
+        'at TEXT NOT NULL, actor TEXT, action TEXT NOT NULL, detail TEXT)');
+      db.exec('CREATE INDEX idx_incident_events_incident ON incident_events (incident_id, at)');
+      db.exec(
+        'CREATE TABLE incident_links (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL REFERENCES incidents(id), ' +
+        'kind TEXT NOT NULL CHECK (kind IN (\'rule_firing\', \'outbox_delivery\')), ' +
+        'ref_id TEXT NOT NULL, created_at TEXT NOT NULL, ' +
+        'UNIQUE (incident_id, kind, ref_id))'
+      );
     }
   }
 ];

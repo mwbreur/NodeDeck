@@ -99,7 +99,7 @@ function collectApiRoutes(apiSource) {
   while ((match = literalRe.exec(normalized)) !== null) {
     namespaces.add(match[0].split('/')[3]); // first path segment after /api/v1
   }
-  const setMatch = /ISSUE19_NAMESPACES\s*=\s*new Set\(\[(.*?)\]\)/s.exec(normalized);
+  const setMatch = /[A-Z0-9_]*NAMESPACES\s*=\s*new Set\(\[(.*?)\]\)/s.exec(normalized);
   if (setMatch) {
     for (const q of setMatch[1].matchAll(/'([^']+)'/g)) namespaces.add(q[1]);
   }
