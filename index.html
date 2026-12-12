@@ -342,6 +342,7 @@
             <button class="admin-tab" data-tab="integrations" type="button" role="tab">Integrations</button>
             <button class="admin-tab" data-tab="topology" type="button" role="tab">Topology</button>
             <button class="admin-tab" data-tab="rules" type="button" role="tab">Rules</button>
+            <button class="admin-tab" data-tab="metrics" type="button" role="tab">Metrics</button>
         </nav>
         <div class="admin-body">
             <p class="admin-note" style="margin:0 0 14px">🔒 <strong>No password needed — and nothing to steal.</strong> This panel edits only your own copy of the page: changes live in this browser's local storage, are never sent to a server, and no other visitor is affected. “Reset to defaults” brings the originals back.</p>
@@ -448,6 +449,7 @@
                     <p class="admin-note" id="rule-dryrun" role="status" hidden></p>
                 </form>
             </div>
+            <div class="admin-panel" id="admin-panel-metrics" role="tabpanel" hidden></div>
         </div>
         <footer class="admin-foot">
             <span class="admin-note" id="admin-status"></span>
@@ -489,7 +491,8 @@
    <script src="topology-map.js?v=1"></script>
    <script src="rule-editor.js?v=1"></script>
   <script src="rules-panel.js?v=1"></script>
-  <script src="app.js?v=28"></script>
+  <script src="metrics-panel.js?v=1"></script>
+  <script src="app.js?v=29"></script>
 
 </body>
 </html>

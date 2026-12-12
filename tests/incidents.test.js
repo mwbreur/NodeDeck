@@ -314,6 +314,6 @@ describe('export and retention', () => {
 
   it('migration v6 is applied and version reads 6', () => {
     const { db } = withDb();
-    expect(getSchemaVersion(db)).toBe(6);
+    expect(getSchemaVersion(db)).toBe(7);
   });
 });

@@ -736,3 +736,11 @@ body {
 .rule-errors { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border: 1px solid #e05c5c; border-radius: 10px; color: #ff9c9c; white-space: pre-line; font-size: .9rem; }
 .rule-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
 #rule-dryrun { grid-column: 1 / -1; white-space: pre-line; margin: 0; }
+.metrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 0 0 14px; }
+.metric-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(255,255,255,.03); }
+.metric-label { font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.metric-value { font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; }
+.metric-at { font-size: .75rem; color: var(--muted); }
+.metric-card.is-unavailable .metric-value { opacity: .55; font-style: italic; }
+.metrics-chart { margin: 0 0 6px; }
+.metrics-chart svg { width: 100%; max-width: 480px; height: auto; }

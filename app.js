@@ -1462,6 +1462,11 @@
         rulesPanel.hidden = which !== 'rules';
         if (which === 'rules') openAdminRules();
       }
+      var metricsPanel = document.getElementById('admin-panel-metrics');
+      if (metricsPanel) {
+        metricsPanel.hidden = which !== 'metrics';
+        if (which === 'metrics') openAdminMetrics();
+      }
     });
   });
   /* ---------- admin: interactive topology map (issue #34) ----------
@@ -1482,6 +1487,15 @@
     var panel = document.getElementById('admin-panel-rules');
     if (panel) window.NodeDeckRulePanel.open(panel);
   }
+  /* ---------- admin: host metrics panel (issue #33) ----------
+     Pure helpers live in metrics-panel.js; this panel wires latest
+     values, tiered history sparklines and operator-only collect /
+     downsample against the /api/metrics namespace. */
+  function openAdminMetrics() {
+    if (!window.NodeDeckMetricsPanel || !window.NodeDeckMetricsPanel.open) return;
+    var panel = document.getElementById('admin-panel-metrics');
+    if (panel) window.NodeDeckMetricsPanel.open(panel);
+  }
 
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
     window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
@@ -1501,6 +1515,9 @@
   }
   if (window.NodeDeckRulePanel && window.NodeDeckRulePanel.buildSettings) {
     window.NodeDeckRulePanel.buildSettings(document.getElementById('admin-panel-rules'));
+  }
+  if (window.NodeDeckMetricsPanel && window.NodeDeckMetricsPanel.buildSettings) {
+    window.NodeDeckMetricsPanel.buildSettings(document.getElementById('admin-panel-metrics'));
   }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {

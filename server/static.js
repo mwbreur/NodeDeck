@@ -26,7 +26,11 @@ const MIME = {
 const PUBLIC_ROOT_FILES = new Set([
   'index.html', 'app.js', 'style.css', 'tokens.css', 'favicon.js',
   'history.js', 'kiosk.js', 'palette-upgrade.js', 'probe.js', 'sparkline.js',
-  'alerts.js', 'reports.js', 'sw.js', 'manifest.webmanifest'
+  'alerts.js', 'reports.js', 'sw.js', 'manifest.webmanifest',
+  // Dashboard modules loaded by index.html (admin panels + integrations).
+  // Root-level only: the repository tree stays private either way.
+  'theme.js', 'notify.js', 'boards.js', 'integrations.js',
+  'topology-map.js', 'rule-editor.js', 'rules-panel.js', 'metrics-panel.js'
 ]);
 
 function isPublicAsset(relativePath) {

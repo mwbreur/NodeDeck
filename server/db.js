@@ -235,6 +235,29 @@ const MIGRATIONS = [
       );
     }
   }
+  ,
+  {
+    // Issue #33: host metrics. Raw per-sample rows keep value NULL whenever a
+    // sensor is unavailable (never coerced to 0); metric_aggregates holds the
+    // hourly ('hour') and daily ('day') rollups; the indexes serve the
+    // service+metric+time lookups the dashboard issues.
+    version: 7,
+    up(db) {
+      db.exec(
+        'CREATE TABLE host_metrics (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, metric TEXT NOT NULL, ' +
+        'value REAL, unit TEXT, collected_at TEXT NOT NULL, tier TEXT NOT NULL DEFAULT \'raw\')'
+      );
+      db.exec(
+        'CREATE TABLE metric_aggregates (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, metric TEXT NOT NULL, ' +
+        'bucket_start TEXT NOT NULL, bucket_end TEXT NOT NULL, avg REAL, min REAL, max REAL, ' +
+        'samples INTEGER NOT NULL, tier TEXT NOT NULL)'
+      );
+      db.exec('CREATE INDEX idx_host_metrics_svc ON host_metrics (service_id, metric, collected_at)');
+      db.exec('CREATE INDEX idx_agg_svc ON metric_aggregates (service_id, metric, bucket_start)');
+    }
+  }
 ];
 
 module.exports = { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS, DB_FILENAME };

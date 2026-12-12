@@ -4,6 +4,11 @@
   "pairingToken": "REPLACE_ME_WITH_A_LONG_RANDOM_TOKEN",
   "allowedOrigins": ["http://127.0.0.1:5173", "null"],
   "maxResponseBytes": 1048576,
+  "metrics": {
+    "enabled": false,
+    "names": [],
+    "paths": {}
+  },
   "integrations": {
     "docker": {
       "baseUrl": "http://127.0.0.1:2375",

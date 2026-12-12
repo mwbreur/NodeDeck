@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const security = require('./security.js');
 const { sendJson } = require('./http.js');
+const { createCollector, PROTOCOL_VERSION } = require('./metrics.js');
 
 /* Issue #25: conservative default bound for proxied upstream bodies. A faulty
  * or compromised upstream must never be able to make the agent buffer
@@ -49,6 +50,18 @@ function createAgentServer(config) {
     : [];
   const globalMaxBytes = Number(cfg.maxResponseBytes) > 0 ? Number(cfg.maxResponseBytes) : DEFAULT_MAX_RESPONSE_BYTES;
 
+  /* Issue #33: opt-in host metrics endpoints. The collector is built lazily so
+   * a misconfigured names/paths list cannot crash boot; disabled by default. */
+  const metricsCfg = cfg.metrics && typeof cfg.metrics === 'object' ? cfg.metrics : {};
+  const metricsEnabled = metricsCfg.enabled === true;
+  let metricsCollector = null;
+  function getMetricsCollector() {
+    if (!metricsCollector) {
+      metricsCollector = createCollector({ names: metricsCfg.names, paths: metricsCfg.paths });
+    }
+    return metricsCollector;
+  }
+
   return http.createServer(async (req, res) => {
     let url;
     try {
@@ -82,6 +95,29 @@ function createAgentServer(config) {
 
     if (url.pathname === '/health') {
       sendJson(res, 200, { ok: true, integrations: Object.keys(integrations) });
+      return;
+    }
+
+    /* Issue #33: host metrics wire contract v1. Mounted only when
+     * config.metrics.enabled === true; otherwise these paths fall through to
+     * the normal 404 below. Pairing-token gated exactly like /status/* —
+     * metrics describe the host, never the configured integrations. */
+    if (metricsEnabled && (url.pathname === '/metrics/capabilities' || url.pathname === '/metrics/sample')) {
+      const auth = String(req.headers['authorization'] || '');
+      if (!security.validatePairingToken(auth, pairingToken)) {
+        sendJson(res, 401, { error: 'unauthorized: missing or invalid pairing token' });
+        return;
+      }
+      try {
+        const collector = getMetricsCollector();
+        if (url.pathname === '/metrics/capabilities') {
+          sendJson(res, 200, { protocolVersion: PROTOCOL_VERSION, enabled: true, capabilities: collector.capabilities() });
+        } else {
+          sendJson(res, 200, collector.collect());
+        }
+      } catch {
+        sendJson(res, 500, { error: 'metrics collection failed' });
+      }
       return;
     }
 
