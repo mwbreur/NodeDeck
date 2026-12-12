@@ -98,9 +98,14 @@ require a server-side role check:
 - `POST /api/v1/setup`, `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/session`
 - `GET`/`POST /api/v1/backups`, `GET /api/v1/backups/<file>`, `POST /api/v1/restore`
 - `GET`/`PUT`/`DELETE /api/v1/vault`, `POST /api/v1/vault/<name>/test`, `GET /api/v1/audit`
-- Issue #19 namespaces: `topology`, `discovery`, `actions`, `rules` — reads need
-  any authenticated session, mutations need operator/admin, discovery runs are
-  admin-only.
+- Namespaces: `topology`, `discovery`, `actions`, `rules` and `incidents` — reads
+  need any authenticated session; mutations need operator/admin, except discovery
+  runs and incident retention pruning, which are admin-only.
+- Incidents: `GET /api/v1/incidents`, `GET /api/v1/incidents/<id>`,
+  `POST /api/v1/incidents/<id>/acknowledge|assign|annotate|resolve|reopen`,
+  `GET /api/v1/incidents/report/uptime?from=<ISO>&to=<ISO>`,
+  `GET /api/v1/incidents/export?format=json|csv`, and admin-only
+  `POST /api/v1/incidents/prune`.
 
 Service configuration remains file-based; there is still no write API for
 configuration. Do not expose the stack unauthenticated on an untrusted network.
@@ -128,6 +133,9 @@ constrains accounts to exactly three roles: `admin`, `operator`, `viewer`.
 | Backup list / create / import / download | ✗ | ✓ | ✓ |
 | Discovery preview | ✗ | ✓ | ✓ |
 | Topology / actions / rules mutations | ✗ | ✓ | ✓ |
+| Incident reads, uptime reports and exports | ✗ | ✓ | ✓ |
+| Incident lifecycle operations | ✗ | ✓ | ✓ |
+| Incident retention pruning | ✗ | ✗ | ✓ |
 | Discovery run | ✗ | ✗ | ✓ |
 | Restore | ✗ | ✗ | ✓ |
 | Credential vault | ✗ | ✗ | ✓ |
@@ -323,7 +331,10 @@ uses a read-only root filesystem and stores mutable state under the persistent
 commands.
 
 The probe worker requests the URLs explicitly entered by the administrator.
-Only configure endpoints on networks you own or are authorised to monitor.
+Only configure endpoints on networks you own or are authorised to monitor. Webhook
+rules currently accept arbitrary HTTP(S) destinations; until destination allowlisting
+is implemented, grant operator access only to trusted users and do not expose rule
+management to semi-trusted accounts.
 
 The Compose file also caps resources (`cpus: '0.50'`, `memory: 256M`). The
 runtime is one Node process doing small HTTP probes and SQLite writes, so half
@@ -368,10 +379,11 @@ schema version, and schemas newer than the running app.
 - The existing browser dashboard still uses its original browser-side
   display/probe path for some widgets; API-driven dashboard rendering is a
   later migration.
-- Notifications, server-side integration adapters, a visual editor, OIDC login
-  and a write API for service configuration are not included yet; accounts,
-  roles, the encrypted credential vault, the audit log, and the topology /
-  discovery / actions / rules namespaces are.
+- Server-side integration adapters, OIDC login and a write API for service
+  configuration are not included yet. Built-in log and HTTP(S) webhook delivery,
+  automatic event-rule evaluation, a visual IF/THEN rule editor, incident
+  lifecycle management and uptime exports are implemented. Webhook destination
+  allowlisting remains a security follow-up (see issue #44).
 - The Compose file mounts `config/services.json` read-only. Keep this file
   private if it contains internal hostnames or addresses; do not commit your
   personal configuration.
