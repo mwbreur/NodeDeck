@@ -95,12 +95,15 @@ describe('pure planners', () => {
     expect(computeAvailability(3, 1)).toBeCloseTo(33.3, 1);
   });
 
-  it('csvEscape quotes commas/quotes/newlines and doubles inner quotes', () => {
+  it('csvEscape quotes fields and neutralizes spreadsheet formulas', () => {
     expect(csvEscape(null)).toBe('');
     expect(csvEscape('plain')).toBe('plain');
     expect(csvEscape('a,b')).toBe('"a,b"');
     expect(csvEscape('say "hi"')).toBe('"say ""hi"""');
     expect(csvEscape('line\nbreak')).toBe('"line\nbreak"');
+    for (const value of ['=1+1', '+1+1', '-1+1', '@SUM(A1:A2)', '  =HYPERLINK("https://example.test","open")', '\t=1+1', '\uFEFF=1+1']) {
+      expect(csvEscape(value)).toBe("'" + value.replace(/"/g, '""').replace(/[",\n\r]/g, (char) => char === '"' ? '""' : char));
+    }
   });
 });
 
