@@ -133,7 +133,7 @@ constrains accounts to exactly three roles: `admin`, `operator`, `viewer`.
 | Backup list / create / import / download | ✗ | ✓ | ✓ |
 | Discovery preview | ✗ | ✓ | ✓ |
 | Topology / actions / rules mutations | ✗ | ✓ | ✓ |
-| Incident reads, uptime reports and exports | ✗ | ✓ | ✓ |
+| Incident reads, uptime reports and exports | ✓ | ✓ | ✓ |
 | Incident lifecycle operations | ✗ | ✓ | ✓ |
 | Incident retention pruning | ✗ | ✗ | ✓ |
 | Discovery run | ✗ | ✗ | ✓ |
