@@ -27,7 +27,10 @@ browser-only portal (no server, no accounts). See "Static mode" below.
   manifests, scheduled or on demand, CLI tools, atomic restore with explicit
   confirmation.
 - **Topology, discovery, actions and rules** — API namespaces for the network
-  map, opt-in allowlisted discovery, prepared/confirmed actions and event rules.
+  map, opt-in allowlisted discovery, prepared/confirmed actions and event rules,
+  with a visual IF/THEN rule editor and automatic rule evaluation/notifications.
+- **Incidents and uptime reporting** — sustained-failure detection, acknowledgement,
+  assignment, annotations, resolution, uptime reports and CSV/JSON export.
 - **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
   displays.
 - **Dashboard UI** — service cards with live status, network topology diagram,
