@@ -279,6 +279,29 @@ describe('uptime reports', () => {
   });
 });
 
+describe('incident creation atomicity', () => {
+  it('rolls back the incident, event and evidence links when audit persistence fails', () => {
+    const { db, dir } = withDb({
+      audit: { record: () => { throw new Error('audit storage unavailable'); } }
+    });
+    addService(db, 'web', 'web');
+    addSamples(db, 'web', [['down', 0], ['down', 30_000]]);
+    try {
+      expect(() => createIncidents({
+        db,
+        audit: { record: () => { throw new Error('audit storage unavailable'); } },
+        now: () => FIXED_NOW
+      }).derive(['web'])).toThrow('audit storage unavailable');
+      expect(db.prepare('SELECT COUNT(*) AS count FROM incidents').get().count).toBe(0);
+      expect(db.prepare('SELECT COUNT(*) AS count FROM incident_events').get().count).toBe(0);
+      expect(db.prepare('SELECT COUNT(*) AS count FROM incident_links').get().count).toBe(0);
+    } finally {
+      // withDb registered this database for the normal afterEach cleanup.
+      void dir;
+    }
+  });
+});
+
 describe('export and retention', () => {
   it('exports CSV with header and escaped fields, JSON with events', () => {
     const { db, incidents } = withDb();
