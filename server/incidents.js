@@ -111,7 +111,7 @@ function csvEscape(value) {
   // CSV quoting alone does not stop spreadsheet formula evaluation. Prefix
   // dangerous formula-leading cells (even after whitespace/control chars)
   // with an apostrophe before applying RFC-4180 quoting.
-  if (/^[\u0000-\u0020\uFEFF]*[=+\-@]/.test(text)) text = "'" + text;
+  if (/^[\s\uFEFF]*[=+\-@]/.test(text)) text = "'" + text;
   if (/[",\n\r]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
   return text;
 }
