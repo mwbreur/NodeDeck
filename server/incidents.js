@@ -107,7 +107,11 @@ function computeAvailability(totalSamples, upSamples) {
 // LF, and double any embedded quotes. Null/undefined become empty cells.
 function csvEscape(value) {
   if (value === null || value === undefined) return '';
-  const text = String(value);
+  let text = String(value);
+  // CSV quoting alone does not stop spreadsheet formula evaluation. Prefix
+  // dangerous formula-leading cells (even after whitespace/control chars)
+  // with an apostrophe before applying RFC-4180 quoting.
+  if (/^[\s\uFEFF]*[=+\-@]/.test(text)) text = "'" + text;
   if (/[",\n\r]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
   return text;
 }
