@@ -724,3 +724,15 @@ body {
 .topo-link-form { display: flex; gap: 6px; margin-top: 10px; }
 .topo-link-form select { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text); }
 @media (max-width: 900px) { .topo-stage { flex-direction: column; } .topo-drawer { width: auto; max-height: 320px; } }
+
+/* --- Issue #36: visual IF/THEN rule editor panel --- */
+.rule-list { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; }
+.rule-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(255,255,255,.03); }
+.rule-row.is-disabled .rule-summary { opacity: .55; }
+.rule-summary { font-size: .92rem; line-height: 1.45; }
+.rule-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.admin-btn.sm.danger { border-color: #e05c5c; color: #ff8a8a; }
+.rule-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.rule-errors { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border: 1px solid #e05c5c; border-radius: 10px; color: #ff9c9c; white-space: pre-line; font-size: .9rem; }
+.rule-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+#rule-dryrun { grid-column: 1 / -1; white-space: pre-line; margin: 0; }

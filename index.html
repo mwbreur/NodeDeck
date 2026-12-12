@@ -341,6 +341,7 @@
             <button class="admin-tab" data-tab="boards" type="button" role="tab">Boards</button>
             <button class="admin-tab" data-tab="integrations" type="button" role="tab">Integrations</button>
             <button class="admin-tab" data-tab="topology" type="button" role="tab">Topology</button>
+            <button class="admin-tab" data-tab="rules" type="button" role="tab">Rules</button>
         </nav>
         <div class="admin-body">
             <p class="admin-note" style="margin:0 0 14px">🔒 <strong>No password needed — and nothing to steal.</strong> This panel edits only your own copy of the page: changes live in this browser's local storage, are never sent to a server, and no other visitor is affected. “Reset to defaults” brings the originals back.</p>
@@ -420,6 +421,33 @@
                 </div>
                 <p class="admin-note" id="topo-stats"></p>
             </div>
+            <div class="admin-panel" id="admin-panel-rules" role="tabpanel" hidden>
+                <p class="admin-hint">Visual IF/THEN rule editor. Rules evaluate sampled metrics (state, latency_ms, status_code) and notify through allowed channels only — arbitrary command actions are out of scope. Drafts are validated client-side with the server's exact rejection wordings before save, and “Test fire” runs a dry evaluation explaining would-fire / suppressed outcomes without persisting anything.</p>
+                <p class="admin-note" id="rule-status" role="status">Loading rules…</p>
+                <div id="rule-list" class="rule-list"></div>
+                <form class="rule-form" id="rule-form" novalidate>
+                    <div class="admin-field"><label for="rule-name">Rule name</label><input id="rule-name" type="text" maxlength="128" required></div>
+                    <div class="admin-field"><label for="rule-metric">Metric</label><select id="rule-metric"><option value="state">state</option><option value="latency_ms">latency_ms</option><option value="status_code">status_code</option></select></div>
+                    <div class="admin-field"><label for="rule-service">Service (blank = any)</label><input id="rule-service" type="text" placeholder="service id or blank"></div>
+                    <div class="admin-field"><label for="rule-operator">Operator</label><select id="rule-operator"><option value="eq">=</option><option value="ne">!=</option><option value="gt">&gt;</option><option value="lt">&lt;</option><option value="changed">changes</option></select></div>
+                    <div class="admin-field" id="rule-threshold-field"><label for="rule-threshold">Threshold</label><input id="rule-threshold" type="text"></div>
+                    <div class="admin-field"><label for="rule-action">Action</label><select id="rule-action"><option value="notify">notify</option></select></div>
+                    <div class="admin-field"><label for="rule-channel">Channel</label><select id="rule-channel"><option value="log">log</option><option value="webhook">webhook</option></select></div>
+                    <div class="admin-field" id="rule-url-field" hidden><label for="rule-url">Webhook URL</label><input id="rule-url" type="url" placeholder="https://…"></div>
+                    <div class="admin-field"><label for="rule-cooldown">Cooldown ms</label><input id="rule-cooldown" type="number" min="0" max="86400000" value="0"></div>
+                    <div class="admin-field"><label for="rule-rate">Rate limit /min</label><input id="rule-rate" type="number" min="0" max="1000" value="0"></div>
+                    <div class="admin-field"><label for="rule-quiet-enabled">Quiet hours</label><select id="rule-quiet-enabled"><option value="0">off</option><option value="1">on</option></select></div>
+                    <div class="admin-field" id="rule-quiet-start-field" hidden><label for="rule-quiet-start">Start hour (0–23)</label><input id="rule-quiet-start" type="number" min="0" max="23"></div>
+                    <div class="admin-field" id="rule-quiet-end-field" hidden><label for="rule-quiet-end">End hour (0–23)</label><input id="rule-quiet-end" type="number" min="0" max="23"></div>
+                    <div class="admin-field"><label for="rule-enabled">Enabled</label><select id="rule-enabled"><option value="1">yes</option><option value="0">no</option></select></div>
+                    <p class="rule-errors" id="rule-errors" role="alert" hidden></p>
+                    <div class="rule-form-actions">
+                        <button class="admin-btn" id="rule-save" type="submit">Save rule</button>
+                        <button class="admin-btn ghost" id="rule-new" type="button">New rule</button>
+                    </div>
+                    <p class="admin-note" id="rule-dryrun" role="status" hidden></p>
+                </form>
+            </div>
         </div>
         <footer class="admin-foot">
             <span class="admin-note" id="admin-status"></span>
@@ -459,7 +487,9 @@
     <script src="boards.js?v=1"></script>
     <script src="integrations.js?v=2"></script>
    <script src="topology-map.js?v=1"></script>
-   <script src="app.js?v=27"></script>
+   <script src="rule-editor.js?v=1"></script>
+  <script src="rules-panel.js?v=1"></script>
+  <script src="app.js?v=28"></script>
 
 </body>
 </html>

@@ -1457,6 +1457,11 @@
         topoPanel.hidden = which !== 'topology';
         if (which === 'topology') openAdminTopology();
       }
+      var rulesPanel = document.getElementById('admin-panel-rules');
+      if (rulesPanel) {
+        rulesPanel.hidden = which !== 'rules';
+        if (which === 'rules') openAdminRules();
+      }
     });
   });
   /* ---------- admin: interactive topology map (issue #34) ----------
@@ -1467,6 +1472,15 @@
     if (!window.NodeDeckTopologyMap || !window.NodeDeckTopologyMap.open) return;
     var panel = document.getElementById('admin-panel-topology');
     if (panel) window.NodeDeckTopologyMap.open(panel);
+  }
+  /* ---------- admin: visual IF/THEN rule editor (issue #36) ----------
+     Pure logic lives in rule-editor.js; this panel wires list/edit/save/
+     delete/test-fire against the /api/rules namespace. Validation mirrors
+     the server's INVALID_RULE wordings before save. */
+  function openAdminRules() {
+    if (!window.NodeDeckRulePanel || !window.NodeDeckRulePanel.open) return;
+    var panel = document.getElementById('admin-panel-rules');
+    if (panel) window.NodeDeckRulePanel.open(panel);
   }
 
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
@@ -1484,6 +1498,9 @@
   }
   if (window.NodeDeckIntegrations && window.NodeDeckIntegrations.buildSettings) {
     window.NodeDeckIntegrations.buildSettings(document.getElementById('admin-panel-integrations'));
+  }
+  if (window.NodeDeckRulePanel && window.NodeDeckRulePanel.buildSettings) {
+    window.NodeDeckRulePanel.buildSettings(document.getElementById('admin-panel-rules'));
   }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {
