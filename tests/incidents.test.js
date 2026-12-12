@@ -101,9 +101,11 @@ describe('pure planners', () => {
     expect(csvEscape('a,b')).toBe('"a,b"');
     expect(csvEscape('say "hi"')).toBe('"say ""hi"""');
     expect(csvEscape('line\nbreak')).toBe('"line\nbreak"');
-    for (const value of ['=1+1', '+1+1', '-1+1', '@SUM(A1:A2)', '  =HYPERLINK("https://example.test","open")', '\t=1+1', '\uFEFF=1+1']) {
-      expect(csvEscape(value)).toBe("'" + value.replace(/"/g, '""').replace(/[",\n\r]/g, (char) => char === '"' ? '""' : char));
+    for (const value of ['=1+1', '+1+1', '-1+1', '@SUM(A1:A2)', '  =1+1', '\t=1+1', '\uFEFF=1+1']) {
+      expect(csvEscape(value)).toBe("'" + value);
     }
+    expect(csvEscape('=HYPERLINK("https://example.test","open")'))
+      .toBe('"\'=HYPERLINK(""https://example.test"",""open"")"');
   });
 });
 
