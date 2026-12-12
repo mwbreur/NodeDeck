@@ -190,3 +190,13 @@ pruning (24 h raw / 7 d hour / 90 d day).
 
 `tests/integrations.test.js` covers every parser with mock fixtures, the
 classifier mapping, probe isolation, and settings migration/sanitisation.
+
+## Community integration SDK (issue #37)
+
+Server-side integrations no longer have to be hand-written into core files:
+the community SDK (`sdk/sdk.js`) runs locally installed, explicitly approved
+packages behind a capability-gated adapter contract with checksum verification.
+The developer guide, manifest/widget schemas and the sample integration live in
+`docs/SDK.md` and `examples/sample-integration/`; the contract harness is
+`tests/sdk-contract.test.js`. The built-in browser widgets described above
+remain the shipped path; the SDK is the approved-package path for new services.
