@@ -261,6 +261,28 @@ function createApiRouter(deps) {
         return true;
       }
 
+      // --- Read-only deterministic self-test (issue #52 foundation) ---
+      if (parsed.pathname === '/api/v1/diagnostics') {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Diagnostics endpoint supports GET only' });
+          return true;
+        }
+        if (!ROLES.OPERATOR.includes(account.role)) {
+          sendJson(res, 403, { error: 'Operator or admin role required for diagnostics' });
+          return true;
+        }
+        if (!deps.diagnostics) {
+          sendJson(res, 503, { error: 'Diagnostics are not available' });
+          return true;
+        }
+        try {
+          sendJson(res, 200, deps.diagnostics.run());
+        } catch {
+          sendJson(res, 503, { error: 'Diagnostics could not be completed' });
+        }
+        return true;
+      }
+
       // --- Backup operations (issue #17), now role-gated ---
       if (parsed.pathname === '/api/v1/backups') {
         if (!ROLES.OPERATOR.includes(account.role)) {
