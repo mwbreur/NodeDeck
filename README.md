@@ -34,7 +34,7 @@ browser-only portal (no server, no accounts). See "Static mode" below.
 - **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
   displays.
 - **Dashboard UI** — service cards with live status, network topology diagram,
-  incident views, command palette, GitHub project cards and download links.
+  command palette, GitHub project cards and download links.
 
 ## Quick start
 
