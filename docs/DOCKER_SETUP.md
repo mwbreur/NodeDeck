@@ -23,7 +23,16 @@ docker compose ps
 docker compose logs -f nodedeck
 ```
 
-Open <http://127.0.0.1:8097>. `GET /api/v1/health` reports runtime and
+Open <http://127.0.0.1:8097>. The authenticated, read-only `GET /api/v1/diagnostics` endpoint runs
+NodeDeck's deterministic self-test checks for SQLite integrity/schema,
+data-directory access, service configuration, scheduler health, probe-result
+freshness, notification queue state and backup freshness. It requires an
+operator or admin session. The report deliberately omits service names and
+target URLs; checks that cannot be performed are marked `not_tested`, not
+reported as successful. This first diagnostics milestone has no AI dependency
+and does not run additional network probes or change configuration.
+
+`GET /api/v1/health` reports runtime and
 probe-worker readiness (`workerReady`), cycle counters (`cycles`,
 `lastCycleAt`) and the applied `schemaVersion`; Docker's health check polls it
 and treats a non-ready worker as "not yet usable". `workerReady` flips from
