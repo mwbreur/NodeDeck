@@ -198,6 +198,10 @@ describe('shared post-probe pipeline (#47)', () => {
 
     expect(result.probed).toBe(1);
     expect(env.store.historyFor('nas', 5)).toHaveLength(1); // sample survived
-    expect(counts(env.db).incidents).toBe(1);               // incident still derived
+    // The rule fired and its delivery was enqueued even though dispatch blew
+    // up; a single down sample is not yet a sustained incident, so no incident
+    // row exists — the point is that nothing rolled back or threw outward.
+    expect(counts(env.db).firings).toBe(1);
+    expect(counts(env.db).outbox).toBe(1);
   });
 });
