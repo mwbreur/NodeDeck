@@ -276,6 +276,21 @@ describe('run mode', () => {
     expect(row.finished_at).toBeTruthy();
   });
 
+  it('marks a scan failed and finished when topology persistence fails', async () => {
+    const port = await reservePort();
+    const env = await withDiscovery({ enabled: '1', allowlist: '127.0.0.0/24' }, { ports: [port] });
+    await env.listen(port);
+    env.topology.addNode = () => { throw new Error('simulated topology write failure'); };
+
+    await expect(env.discovery.run('127.0.0.1/32')).rejects.toThrow('simulated topology write failure');
+
+    const row = env.db.prepare(
+      'SELECT status, finished_at FROM discovery_runs WHERE mode = ? ORDER BY started_at DESC LIMIT 1'
+    ).get('run');
+    expect(row.status).toBe('failed');
+    expect(row.finished_at).toBeTruthy();
+  });
+
   it('re-running updates the existing discovery node instead of conflicting', async () => {
     const port = await reservePort();
     const env = await withDiscovery(
