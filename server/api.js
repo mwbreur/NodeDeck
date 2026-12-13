@@ -113,12 +113,29 @@ function parseSessionToken(req) {
   return null;
 }
 
+// Issue #41: only trust X-Forwarded-For when the immediate peer is a
+// configured trusted proxy. On direct connections (or when a client forges
+// the header through an untrusted path) we use the socket address, so a
+// caller cannot rotate the apparent IP to evade per-IP login throttling.
+// Configure with NODEDECK_TRUSTED_PROXIES=ip1,ip2 (exact match on the peer
+// socket address; CIDRs are not parsed here).
+function trustedProxyPeers() {
+  return String(process.env.NODEDECK_TRUSTED_PROXIES || '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 function clientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
+  const peer = req.socket.remoteAddress || 'unknown';
+  const trusted = trustedProxyPeers();
+  if (trusted.length > 0 && trusted.includes(peer)) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      return forwarded.split(',')[0].trim();
+    }
   }
-  return req.socket.remoteAddress || 'unknown';
+  return peer;
 }
 
 // CSRF guard for state-changing requests: SameSite=Strict cookies stop most
@@ -901,4 +918,4 @@ function createApiRouter(deps) {
   return { handle };
 }
 
-module.exports = { createApiRouter, sendJson, SESSION_COOKIE, ROLES };
+module.exports = { createApiRouter, sendJson, SESSION_COOKIE, ROLES, clientIp };
