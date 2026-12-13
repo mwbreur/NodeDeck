@@ -16,6 +16,17 @@ const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
 const DEFAULT_SESSION_TTL_MS = 43200000; // 12 hours
 const DEFAULT_MAX_LOGIN_FAILURES = 10;
 const DEFAULT_LOCKOUT_WINDOW_MS = 900000; // 15 minutes
+// Issue #41: bound the in-memory failure map. A stream of attempts using
+// distinct usernames/IPs used to grow it without limit because entries were
+// only pruned when their exact key was retried. MAX_TRACKED_IP_USER_KEYS caps
+// the map size (oldest keys evicted first) and pruneIntervalMs bounds how
+// often a full expiry sweep runs, so stale keys are reclaimed even when
+// never retried.
+const DEFAULT_MAX_TRACKED_IP_USER_KEYS = 10_000;
+const DEFAULT_THROTTLE_PRUNE_INTERVAL_MS = 60_000;
+// Usernames longer than this can never match an account (USERNAME_PATTERN
+// caps at 32), so they are normalized/truncated before hitting the limiter.
+const LOGIN_USERNAME_MAX_CHARS = 64;
 
 class AuthError extends Error {
   constructor(code, message) {
@@ -55,12 +66,39 @@ function createAuth(deps) {
     sessionTtlMs = DEFAULT_SESSION_TTL_MS,
     maxLoginFailures = DEFAULT_MAX_LOGIN_FAILURES,
     lockoutWindowMs = DEFAULT_LOCKOUT_WINDOW_MS,
+    maxTrackedIpUserKeys = DEFAULT_MAX_TRACKED_IP_USER_KEYS,
+    throttlePruneIntervalMs = DEFAULT_THROTTLE_PRUNE_INTERVAL_MS,
     now = () => Date.now()
   } = deps;
 
   // Keyed 'ip|lowercased-username' -> array of failure timestamps inside the
   // rolling lockout window.
   const loginFailures = new Map();
+  let lastThrottlePruneMs = 0;
+
+  // Issue #41: global expiry sweep. Runs at most once per prune interval OR
+  // opportunistically when the map grows past its cap, so keys that are never
+  // retried still get reclaimed. When still over cap after pruning, the
+  // oldest-inserted keys are evicted (Map preserves insertion order).
+  function pruneThrottleState(timestamp) {
+    if (timestamp - lastThrottlePruneMs < throttlePruneIntervalMs && loginFailures.size <= maxTrackedIpUserKeys) {
+      return;
+    }
+    lastThrottlePruneMs = timestamp;
+    for (const [key, entries] of loginFailures) {
+      const fresh = entries.filter((at) => timestamp - at < lockoutWindowMs);
+      if (fresh.length === 0) loginFailures.delete(key);
+      else if (fresh.length !== entries.length) loginFailures.set(key, fresh);
+    }
+    let excess = loginFailures.size - maxTrackedIpUserKeys;
+    if (excess > 0) {
+      for (const key of loginFailures.keys()) {
+        if (excess <= 0) break;
+        loginFailures.delete(key);
+        excess -= 1;
+      }
+    }
+  }
 
   function isoTime(ms) {
     return new Date(ms).toISOString();
@@ -103,13 +141,25 @@ function createAuth(deps) {
     return fresh;
   }
 
+  // Issue #41: normalize the username once — trim, lowercase and cap length —
+  // so attacker-supplied mega-usernames cannot inflate limiter keys, and use
+  // the same normalized value for the account lookup (accounts are stored
+  // lowercased-by-convention via USERNAME_PATTERN validation at setup).
+  function normalizeLoginUsername(username) {
+    return String(username == null ? '' : username).trim().toLowerCase().slice(0, LOGIN_USERNAME_MAX_CHARS);
+  }
+
   function login(username, password, ip = 'unknown') {
     const timestamp = now();
-    const key = String(ip) + '|' + String(username).toLowerCase();
+    const normalizedUsername = normalizeLoginUsername(username);
+    const key = String(ip) + '|' + normalizedUsername;
+    pruneThrottleState(timestamp);
     if (recentFailures(key, timestamp).length >= maxLoginFailures) {
       throw new AuthError('RATE_LIMITED', 'Too many failed login attempts; try again later.');
     }
-    const account = db.prepare('SELECT id, username, password_hash, role FROM accounts WHERE username = ?').get(username);
+    // COLLATE NOCASE keeps logins working for pre-existing mixed-case
+    // accounts while the limiter key stays consistently normalized (issue #41).
+    const account = db.prepare('SELECT id, username, password_hash, role FROM accounts WHERE username = ? COLLATE NOCASE').get(normalizedUsername);
     if (!account) {
       // Equalise timing: run a dummy scrypt verify for unknown users.
       verifyPassword(String(password), DUMMY_HASH);
