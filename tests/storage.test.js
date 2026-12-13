@@ -181,6 +181,11 @@ describe('seedConfig mtime workflow', () => {
       { id: 'dup', name: 'Dup', url: 'http://192.168.1.1/' },
       { id: 'dup', name: 'Dup', url: 'http://192.168.1.2/' }
     ]));
+    // Back-to-back writes can land in the same truncated millisecond, which
+    // would leave the mtime stamp unchanged and make seedConfig skip the
+    // re-seed path entirely. Pin a clearly newer mtime so the validation
+    // path below is exercised deterministically.
+    utimesSync(file, Date.now() / 1000, Date.now() / 1000 + 5);
     await expect(seedConfig(store, file)).rejects.toThrow('Duplicate service id');
     expect(store.listServices()[0].id).toBe('nas');
   });
