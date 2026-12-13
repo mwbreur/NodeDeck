@@ -115,6 +115,8 @@ function isoTime(ms) {
 }
 
 function createDiscovery(deps) {
+  let runInProgress = false;
+
   const {
     db,
     topology,
@@ -265,6 +267,14 @@ function createDiscovery(deps) {
     }
 
     const startedAtMs = now();
+    if (runInProgress) {
+      // The persisted cooldown protects subsequent requests; this in-process
+      // guard also prevents two overlapping scans from starting together.
+      const runId = insertRun('run', range.cidr, isoTime(startedAtMs), 'rate_limited');
+      db.prepare('UPDATE discovery_runs SET finished_at = ? WHERE id = ?')
+        .run(isoTime(startedAtMs), runId);
+      return { runId, mode: 'run', cidr: range.cidr, targetsScanned: 0, found: [], status: 'rate_limited' };
+    }
     const lastStart = lastRunStartedAt();
     if (lastStart != null && startedAtMs - lastStart < minIntervalMs()) {
       // Record the refusal as a rate_limited run instead of probing.
@@ -274,15 +284,30 @@ function createDiscovery(deps) {
       return { runId, mode: 'run', cidr: range.cidr, targetsScanned: 0, found: [], status: 'rate_limited' };
     }
 
-    const runId = insertRun('run', range.cidr, isoTime(startedAtMs), 'ok');
-    const found = await scanHosts(ips);
-    for (const hit of found) upsertDiscoveredNode(hit.ip, hit.ports, startedAtMs);
-    db.prepare('UPDATE discovery_runs SET targets_scanned = ?, found_json = ?, finished_at = ? WHERE id = ?')
-      .run(ips.length, JSON.stringify(found), isoTime(now()), runId);
+    // Keep an explicit in-progress state until scanning AND topology writes
+    // have completed. A failed run must not masquerade as a successful scan or
+    // leave a row that looks complete forever.
+    const runId = insertRun('run', range.cidr, isoTime(startedAtMs), 'running');
+    runInProgress = true;
+    try {
+      const found = await scanHosts(ips);
+      for (const hit of found) upsertDiscoveredNode(hit.ip, hit.ports, startedAtMs);
+      db.prepare('UPDATE discovery_runs SET status = ?, targets_scanned = ?, found_json = ?, finished_at = ? WHERE id = ?')
+        .run('ok', ips.length, JSON.stringify(found), isoTime(now()), runId);
 
-    const summary = { runId, mode: 'run', cidr: range.cidr, targetsScanned: ips.length, found, status: 'ok' };
-    if (truncated) summary.truncated = true;
-    return summary;
+      const summary = { runId, mode: 'run', cidr: range.cidr, targetsScanned: ips.length, found, status: 'ok' };
+      if (truncated) summary.truncated = true;
+      return summary;
+    } catch (error) {
+      // Preserve the failure state and completion timestamp for operators.
+      // Do not store raw error text: socket/OS errors may contain sensitive
+      // host details, and the run history currently has no redacted error field.
+      db.prepare('UPDATE discovery_runs SET status = ?, finished_at = ? WHERE id = ?')
+        .run('failed', isoTime(now()), runId);
+      throw error;
+    } finally {
+      runInProgress = false;
+    }
   }
 
   return { isEnabled, allowlist, preview, run, DEFAULT_PORTS, MAX_TARGETS };

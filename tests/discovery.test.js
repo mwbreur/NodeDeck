@@ -276,6 +276,21 @@ describe('run mode', () => {
     expect(row.finished_at).toBeTruthy();
   });
 
+  it('marks a scan failed and finished when topology persistence fails', async () => {
+    const port = await reservePort();
+    const env = await withDiscovery({ enabled: '1', allowlist: '127.0.0.0/24' }, { ports: [port] });
+    await env.listen(port);
+    env.topology.addNode = () => { throw new Error('simulated topology write failure'); };
+
+    await expect(env.discovery.run('127.0.0.1/32')).rejects.toThrow('simulated topology write failure');
+
+    const row = env.db.prepare(
+      'SELECT status, finished_at FROM discovery_runs WHERE mode = ? ORDER BY started_at DESC LIMIT 1'
+    ).get('run');
+    expect(row.status).toBe('failed');
+    expect(row.finished_at).toBeTruthy();
+  });
+
   it('re-running updates the existing discovery node instead of conflicting', async () => {
     const port = await reservePort();
     const env = await withDiscovery(
@@ -290,6 +305,21 @@ describe('run mode', () => {
     const nodes = env.topology.listNodes({ source: 'discovery' });
     expect(nodes).toHaveLength(1); // upsert, not duplicate
     expect(nodes[0].labels.discoveredAt).toBe(new Date(BASE_MS + 60001).toISOString());
+  });
+
+  it('does not allow overlapping discovery scans in one process', async () => {
+    const env = await withDiscovery(
+      { enabled: '1', allowlist: '127.0.0.0/24', minIntervalMs: '60000' },
+      { ports: [await reservePort()] }
+    );
+    const firstPromise = env.discovery.run('127.0.0.0/24');
+    const second = await env.discovery.run('127.0.0.0/24');
+    expect(second.status).toBe('rate_limited');
+    await firstPromise;
+    const rows = env.db.prepare(
+      "SELECT status FROM discovery_runs WHERE mode = 'run' ORDER BY rowid"
+    ).all().map((row) => row.status);
+    expect(rows).toEqual(['ok', 'rate_limited']);
   });
 
   it('refuses a second run inside the minimum interval and records rate_limited', async () => {
