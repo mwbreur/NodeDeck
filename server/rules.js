@@ -469,6 +469,11 @@ function createRuleEngine(deps) {
               serviceId: target
             }));
             if (inserted.changes > 0) {
+              // Capture the firing id IMMEDIATELY: audit.record() performs its
+              // own INSERT, and last_insert_rowid() is connection-global, so a
+              // later read would return the audit row's id and violate the
+              // rule_outbox.firing_id foreign key (issue #47 review find).
+              const firingId = Number(inserted.lastInsertRowid);
               if (audit) {
                 audit.record({
                   actor: 'system',
@@ -494,7 +499,6 @@ function createRuleEngine(deps) {
               if (outbox) {
                 try {
                   const params = parseParams(rule);
-                  const firingId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
                   outbox.enqueue({
                     firingId,
                     ruleId: rule.id,
