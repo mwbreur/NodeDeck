@@ -225,10 +225,18 @@ function createApiRouter(deps) {
       }
       try {
         const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
-        const created = deps.auth.setupAdmin(String(body.username || ''), String(body.password || ''));
-        deps.audit.record({
-          actor: created.username, action: 'setup.admin', target: created.id,
-          detail: { role: created.role }, ip: clientIp(req)
+        const ip = clientIp(req);
+        // Issue #42: the account insert and its audit record share one
+        // transaction — an audit failure rolls the admin creation back so
+        // first-run setup can simply be retried instead of hitting
+        // SETUP_CLOSED with no account.
+        const created = deps.auth.withTransaction(() => {
+          const createdAccount = deps.auth.setupAdmin(String(body.username || ''), String(body.password || ''));
+          deps.audit.record({
+            actor: createdAccount.username, action: 'setup.admin', target: createdAccount.id,
+            detail: { role: createdAccount.role }, ip
+          });
+          return createdAccount;
         });
         sendJson(res, 201, { account: { id: created.id, username: created.username, role: created.role } });
       } catch (error) {
@@ -240,16 +248,26 @@ function createApiRouter(deps) {
       const ip = clientIp(req);
       try {
         const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
-        const result = deps.auth.login(String(body.username || ''), String(body.password || ''), ip);
-        deps.audit.record({
-          actor: result.account.username, action: 'login.success',
-          target: result.account.id, ip
+        // Issue #42: session creation and its success audit live in one
+        // transaction; the cookie is only emitted after the commit succeeds,
+        // so an audit failure cannot leave an orphaned session row plus a
+        // misleading error response.
+        const result = deps.auth.withTransaction(() => {
+          const loginResult = deps.auth.login(String(body.username || ''), String(body.password || ''), ip);
+          deps.audit.record({
+            actor: loginResult.account.username, action: 'login.success',
+            target: loginResult.account.id, ip
+          });
+          return loginResult;
         });
         res.setHeader('Set-Cookie', sessionCookieOptions(req, deps.sessionTtlMs, result.token));
         sendJson(res, 200, { account: result.account });
       } catch (error) {
         if (error.code === 'AUTH_FAILED') {
-          deps.audit.record({ actor: 'anonymous', action: 'login.failed', ip });
+          // Failed-login auditing is best-effort (issue #42): an audit write
+          // failure must not mask the authentication outcome.
+          try { deps.audit.record({ actor: 'anonymous', action: 'login.failed', ip }); }
+          catch { /* contain audit failure */ }
         }
         sendJson(res, errorStatus(error), { error: error.message });
       }

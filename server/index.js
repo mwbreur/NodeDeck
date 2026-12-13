@@ -285,6 +285,10 @@ async function main() {
     getOutboxStats: () => outboxInstance.stats()
   });
 
+  // Issue #42: a single auth instance shared with the router so the periodic
+  // expired-session sweep below can purge orphaned/expired session rows.
+  const authInstance = createAuth({ db, sessionTtlMs: SESSION_TTL_MS });
+
   const api = createApiRouter({
     version: VERSION,
     getServices: () => services,
@@ -297,7 +301,7 @@ async function main() {
     getBackupFile,
     restoreByName,
     selftest: selftestInstance,
-    auth: createAuth({ db, sessionTtlMs: SESSION_TTL_MS }),
+    auth: authInstance,
     vault: vaultInstance,
     topology: topologyStore,
     discovery,
@@ -349,6 +353,20 @@ async function main() {
   diagnosticsInstance.start();
   scheduler.start();
 
+  // Issue #42: bounded cleanup path for orphaned/expired sessions — purge at
+  // startup and every 10 minutes (resolveSession also deletes lazily on use).
+  const SESSION_PURGE_INTERVAL_MS = 600000;
+  function purgeSessions() {
+    try {
+      authInstance.purgeExpiredSessions();
+    } catch (error) {
+      console.error('[NodeDeck] session purge failed:', error.message);
+    }
+  }
+  purgeSessions();
+  const sessionPurgeTimer = setInterval(purgeSessions, SESSION_PURGE_INTERVAL_MS);
+  sessionPurgeTimer.unref();
+
   function shutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -357,6 +375,7 @@ async function main() {
     setTimeout(() => process.exit(1), 10_000).unref();
     scheduledBackups.stop();
     diagnosticsInstance.stop();
+    clearInterval(sessionPurgeTimer);
     scheduler.stop().then(() => {
       server.close(() => {
         db.close();
