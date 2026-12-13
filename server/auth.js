@@ -160,7 +160,23 @@ function createAuth(deps) {
     return Number(result.changes);
   }
 
-  return { hasAccounts, setupAdmin, login, logout, resolveSession, listAccounts, purgeExpiredSessions };
+  // Issue #42: run fn inside one SQLite transaction so a companion audit
+  // insert can share the mutation's fate — an audit failure rolls the account
+  // or session creation back instead of leaving half-committed state. The
+  // caller commits by returning; a throw rolls back and propagates.
+  function withTransaction(fn) {
+    db.exec('BEGIN');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch { /* best-effort rollback */ }
+      throw error;
+    }
+  }
+
+  return { hasAccounts, setupAdmin, login, logout, resolveSession, listAccounts, purgeExpiredSessions, withTransaction };
 }
 
 module.exports = { AuthError, createAuth };
