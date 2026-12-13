@@ -31,6 +31,7 @@ const { createRuleEngine } = require('./rules');
 const { createActionRegistry } = require('./actions');
 const { createOutbox } = require('./outbox');
 const { createNotifier } = require('./notifier');
+const { createPostCyclePipeline } = require('./postCycle');
 const { createIncidents } = require('./incidents');
 const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
@@ -142,6 +143,10 @@ async function main() {
   });
   let lastMetricsDownsampleMs = 0;
 
+  // Issue #47: runPostProbePipeline (shared post-probe pipeline from
+  // server/postCycle.js, wired below once the rule engine exists) is used by
+  // both the scheduler hook and the manual probe.now action.
+
   // Issue #30/#35: after each probe cycle, derive incidents for ONLY the
   // services whose samples were persisted this cycle, evaluate rules for them,
   // then drain the notification outbox. The scheduler contains hook failures
@@ -150,9 +155,7 @@ async function main() {
     store,
     probeFn: probe,
     onCycleComplete: async (serviceIds) => {
-      incidentsInstance.derive(serviceIds);
-      ruleEngine.evaluate({ serviceIds });
-      await notifier.dispatchOnce(10);
+      await runPostProbePipeline(serviceIds);
       // Issue #33: poll the agent's metrics endpoints, then run the hourly
       // aggregate+prune pass. Telemetry is best-effort: an unreachable agent
       // or a metrics failure never breaks the cycle or starves alerting.
@@ -194,20 +197,35 @@ async function main() {
       'FROM history_samples WHERE service_id = ? ORDER BY id DESC LIMIT 2'
     ).all(serviceId)
   });
+  // Issue #47: shared post-probe pipeline (server/postCycle.js) so manual
+  // probe actions and scheduled cycles behave identically. Created after the
+  // rule engine exists; the scheduler closure above only calls it at runtime.
+  const runPostProbePipeline = createPostCyclePipeline({
+    incidents: incidentsInstance,
+    ruleEngine,
+    notifier
+  });
+
   const actionRegistry = createActionRegistry({
     handlers: {
+      // Issue #47: a manual probe runs the SAME post-probe pipeline as a
+      // scheduled cycle — incidents, rules and notification dispatch fire
+      // immediately for the services whose samples were actually persisted.
       'probe.now': async () => {
         const targets = store.listServices();
         let probed = 0;
         let failed = 0;
+        const persistedIds = [];
         for (const service of targets) {
           try {
             store.recordSample(service.id, await probe(service));
             probed += 1;
+            persistedIds.push(service.id);
           } catch {
             failed += 1;
           }
         }
+        await runPostProbePipeline(persistedIds);
         return { probed, failed, total: targets.length };
       },
       'rules.evaluate': () => ruleEngine.evaluate({ dryRun: false }),
