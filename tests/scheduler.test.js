@@ -152,6 +152,37 @@ describe('probe scheduler', () => {
     expect(scheduler.metrics().cycles).toBe(cyclesAfterStop); // timer cleared
   });
 
+  it('stop() waits for the real cycle even after multiple timer ticks', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = setup();
+    store.replaceServices([service('slow', 60_000)]);
+    let finishProbe;
+    const probeGate = new Promise((resolve) => { finishProbe = resolve; });
+    const scheduler = createScheduler({
+      store,
+      probeFn: async (s) => {
+        await probeGate; // deliberately ignores abort until the test releases it
+        return sample(s.id);
+      },
+      tickMs: 20
+    });
+    scheduler.setServices(store.listServices());
+    scheduler.start();
+    await waitFor(() => scheduler.metrics().inFlight === 1);
+    await sleep(70); // allow several timer ticks while the first cycle is blocked
+
+    let stopped = false;
+    const stopping = scheduler.stop().then(() => { stopped = true; });
+    await sleep(30);
+    expect(stopped).toBe(false); // stop must still await the original probe cycle
+
+    finishProbe();
+    await stopping;
+    expect(stopped).toBe(true);
+    expect(scheduler.metrics().inFlight).toBe(0);
+    expect(store.historyFor('slow', 10)).toHaveLength(1);
+  });
+
   it('readiness transitions idle -> ready -> stopped', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const store = setup();
