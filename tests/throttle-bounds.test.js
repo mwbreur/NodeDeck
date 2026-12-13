@@ -90,7 +90,9 @@ describe('bounded login throttling (#41)', () => {
     } finally {
       await env.close();
     }
-  });
+    // 500 failed logins each run the equalising scrypt verify (~30 ms), so
+    // this test routinely exceeds the default 5 s vitest timeout on CI.
+  }, 60_000);
 
   it('expired keys are reclaimed by the periodic sweep even when never retried', async () => {
     const env = await withAuth({ lockoutWindowMs: 1000, throttlePruneIntervalMs: 500 });
