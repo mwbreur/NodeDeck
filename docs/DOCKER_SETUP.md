@@ -199,6 +199,7 @@ later extension, not a setup requirement.
 | `NODEDECK_SESSION_TTL_MS` | `43200000` (12 h) | Session lifetime |
 | `NODEDECK_TRUSTED_ORIGINS` | empty | Comma-separated extra Origin values accepted by the CSRF guard |
 | `NODEDECK_TRUSTED_PROXIES` | empty | Comma-separated peer socket addresses (exact match) whose `X-Forwarded-For` header is trusted for login throttling and audit IPs; on direct connections the header is ignored |
+| `NODEDECK_WEBHOOK_ALLOWLIST` | empty | Comma-separated hosts/IPs administrators approve for webhook delivery; internal addresses (loopback, RFC1918, link-local/metadata, CGNAT, IPv6 ULA) are blocked unless listed |
 | `NODEDECK_SECURE_COOKIES` | auto | `1` forces Secure session cookies even behind a TLS-terminating proxy |
 | `NODEDECK_KIOSK` | off | `1`/`true` makes the whole API read-only (logout allowed) |
 | `NODEDECK_BACKUP_DIR` | `<NODEDECK_DATA_DIR>/backups` | Backup directory (snapshots + manifests); inside the persistent volume under Docker |

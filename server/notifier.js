@@ -7,11 +7,12 @@
 // never stops the loop or propagates into probe scheduling.
 
 const { redactDetail } = require('./audit');
+const { resolveAndCheckDestination } = require('./webhookPolicy');
 
 const WEBHOOK_TIMEOUT_MS = 10000;
 
 function createNotifier(deps = {}) {
-  const { outbox, audit = null, logger = console, fetchImpl = null } = deps;
+  const { outbox, audit = null, logger = console, fetchImpl = null, dnsLookup = null, webhookAllowlist = null } = deps;
   const channels = new Map();
 
   function registerChannel(name, sendFn) {
@@ -29,6 +30,10 @@ function createNotifier(deps = {}) {
   });
 
   // Built-in channel: POST JSON to an http(s) URL with a hard timeout.
+  // Issue #44 (SSRF guard): the destination is resolved and validated here —
+  // internal addresses need an admin-managed NODEDECK_WEBHOOK_ALLOWLIST
+  // entry, redirects are NOT followed (3xx fails the row), and the request
+  // keeps its hard timeout. Error messages never include query strings.
   registerChannel('webhook', async (entry) => {
     const impl = fetchImpl || globalThis.fetch;
     if (typeof impl !== 'function') {
@@ -38,14 +43,23 @@ function createNotifier(deps = {}) {
     if (typeof url !== 'string' || !/^https?:\/\//.test(url)) {
       throw new Error('Webhook URL must be http(s).');
     }
+    // Issue #44: resolve and validate the destination BEFORE any socket is
+    // opened. Internal addresses require an admin allowlist entry; the
+    // resolver throws for anything unapproved, which fails the row (with
+    // backoff) instead of delivering to an internal service.
+    const target = await resolveAndCheckDestination(url, {
+      lookup: dnsLookup,
+      allowlist: webhookAllowlist
+    });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
     try {
-      const res = await impl(url, {
+      const res = await impl(target.toString(), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(entry.body || {}),
-        signal: controller.signal
+        signal: controller.signal,
+        redirect: 'manual' // never follow redirects to unvalidated destinations
       });
       if (!res || !res.ok) {
         throw new Error('Webhook responded ' + (res ? res.status : 'with no response'));
