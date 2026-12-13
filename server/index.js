@@ -32,6 +32,7 @@ const { createActionRegistry } = require('./actions');
 const { createOutbox } = require('./outbox');
 const { createNotifier } = require('./notifier');
 const { createIncidents } = require('./incidents');
+const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
 const {
   BackupError,
@@ -267,7 +268,22 @@ async function main() {
     }
   }
 
+  // Issue #39 bounded metrics snapshot served at /api/v1/diagnostics (admin-only).
   const diagnosticsInstance = createDiagnostics({ db, getSchemaVersion: () => getSchemaVersion(db) });
+
+  // Issue #52 first milestone: deterministic self-test checks are always available
+  // without an LLM, provider, model download, or additional runtime dependency.
+  const selftestInstance = createSelfTest({
+    db,
+    dataDir: DATA_DIR,
+    getServices: () => store.listServices(),
+    getLatestSamples: () => store.latestSamples(),
+    getSchedulingMetrics: () => scheduler.metrics(),
+    getSchemaVersion: () => getSchemaVersion(db),
+    expectedSchemaVersion: MIGRATIONS[MIGRATIONS.length - 1].version,
+    listBackups: () => listBackups(BACKUP_DIR),
+    getOutboxStats: () => outboxInstance.stats()
+  });
 
   const api = createApiRouter({
     version: VERSION,
@@ -279,8 +295,8 @@ async function main() {
     createBackup: createBackupNow,
     importBackup,
     getBackupFile,
-    restoreByName
-    ,
+    restoreByName,
+    selftest: selftestInstance,
     auth: createAuth({ db, sessionTtlMs: SESSION_TTL_MS }),
     vault: vaultInstance,
     topology: topologyStore,
