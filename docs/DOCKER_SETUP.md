@@ -213,6 +213,8 @@ later extension, not a setup requirement.
 | `PORT` | `8097` | Listen port |
 | `NODEDECK_METRICS_ENABLED` | `false` | Opt-in host metrics collection from the integration agent's `/metrics` endpoints (issue #33) |
 | `NODEDECK_METRICS_AGENT_URL` | `http://127.0.0.1:8792` | Base URL of the agent whose host metrics are polled |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama endpoint for the Network Intelligence Assistant and `scripts/assistant-capacity.js` |
+| `OLLAMA_CONTEXT_LENGTH` | `8192` | Ollama server context window; the capacity report caps model recommendations at this value |
 | `NODEDECK_METRICS_SERVICE_ID` | `host-agent` | Service id stored for collected metric rows |
 | `NODEDECK_BENCH_TIERS` | `small,medium,large` | Comma-separated tiers run by `npm run bench` scale benchmark (issue #39) |
 | `NODEDECK_BENCH_OUT` | `reports/baseline.json` | JSON baseline report path written by the benchmark |

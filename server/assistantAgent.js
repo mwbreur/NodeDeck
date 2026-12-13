@@ -258,4 +258,4 @@ function createAssistantAgent(options = {}) {
   return { ask };
 }
 
-module.exports = { createAssistantAgent, AssistantUnavailableError, UNTRUSTED_DATA_WARNING };
+module.exports = { createAssistantAgent, AssistantUnavailableError, UNTRUSTED_DATA_WARNING, parseToolRequests };

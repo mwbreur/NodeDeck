@@ -42,7 +42,7 @@ function fail(name, detail) {
 
 // --- 1. Environment variables -------------------------------------------------
 
-const ENV_NAME_RE = /\b(NODEDECK_[A-Z0-9_]+)\b/g;
+const ENV_NAME_RE = /\b(NODEDECK_[A-Z0-9_]+|OLLAMA_[A-Z0-9_]+)\b/g;
 // Variables the code reads but that are infrastructure-level, not product knobs.
 const NON_PRODUCT_ENV = new Set(['npm_package_version', 'HOST', 'PORT']);
 
