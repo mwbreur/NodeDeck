@@ -190,6 +190,13 @@ describe('shared post-probe pipeline (#47)', () => {
     const env = setup({ fetchImpl: async () => { throw new Error('webhook down'); } });
     vi.spyOn(env.notifier, 'dispatchOnce').mockRejectedValue(new Error('outbox exploded'));
     env.store.replaceServices([{ id: 'nas', name: 'nas', url: 'http://nas.local/', intervalMs: 30_000 }]);
+    env.ruleEngine.createRule({
+      name: 'nas-down',
+      metric: 'state',
+      operator: 'eq',
+      threshold: 'down',
+      params: { channel: 'log' }
+    });
 
     const result = await manualProbe(env, async (service) => ({
       id: service.id, state: 'down', statusCode: 503, latencyMs: 5,

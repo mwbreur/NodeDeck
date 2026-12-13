@@ -155,7 +155,7 @@ async function main() {
     store,
     probeFn: probe,
     onCycleComplete: async (serviceIds) => {
-      await runPostProbePipeline(serviceIds);
+      await runPostProbePipeline.run(serviceIds);
       // Issue #33: poll the agent's metrics endpoints, then run the hourly
       // aggregate+prune pass. Telemetry is best-effort: an unreachable agent
       // or a metrics failure never breaks the cycle or starves alerting.
@@ -225,7 +225,7 @@ async function main() {
             failed += 1;
           }
         }
-        await runPostProbePipeline(persistedIds);
+        await runPostProbePipeline.run(persistedIds);
         return { probed, failed, total: targets.length };
       },
       'rules.evaluate': () => ruleEngine.evaluate({ dryRun: false }),
