@@ -117,7 +117,9 @@ async function resolveAndCheckDestination(urlString, deps = {}) {
   const lookup = deps.lookup || dns.promises.lookup;
   const parsed = new URL(urlString);
   const hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  const allowlist = deps.allowlist === undefined ? allowlistEntries() : deps.allowlist;
+  // `== null` (not `=== undefined`): callers such as createNotifier inject
+  // `allowlist: null` by default and must still fall back to the env list.
+  const allowlist = deps.allowlist == null ? allowlistEntries() : deps.allowlist;
   if (allowlist.includes(hostname)) return parsed;
 
   let candidates;
