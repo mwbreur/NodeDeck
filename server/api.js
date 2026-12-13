@@ -24,7 +24,7 @@ const ROLES = {
 
 // Issue #19 API namespaces routed by routeIssue19 below; issue #35 adds the
 // incidents namespace (lifecycle ops, uptime report, export, retention prune).
-const MODULE_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules', 'incidents']);
+const MODULE_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules', 'incidents', 'metrics']);
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -262,23 +262,23 @@ function createApiRouter(deps) {
       }
 
       // --- Read-only deterministic self-test (issue #52 foundation) ---
-      if (parsed.pathname === '/api/v1/diagnostics') {
+      if (parsed.pathname === '/api/v1/selftest') {
         if (req.method !== 'GET') {
-          sendJson(res, 405, { error: 'Diagnostics endpoint supports GET only' });
+          sendJson(res, 405, { error: 'Self-test endpoint supports GET only' });
           return true;
         }
         if (!ROLES.OPERATOR.includes(account.role)) {
-          sendJson(res, 403, { error: 'Operator or admin role required for diagnostics' });
+          sendJson(res, 403, { error: 'Operator or admin role required for self-test' });
           return true;
         }
-        if (!deps.diagnostics) {
-          sendJson(res, 503, { error: 'Diagnostics are not available' });
+        if (!deps.selftest) {
+          sendJson(res, 503, { error: 'Self-test is not available' });
           return true;
         }
         try {
-          sendJson(res, 200, deps.diagnostics.run());
+          sendJson(res, 200, deps.selftest.run());
         } catch {
-          sendJson(res, 503, { error: 'Diagnostics could not be completed' });
+          sendJson(res, 503, { error: 'Self-test could not be completed' });
         }
         return true;
       }
@@ -444,6 +444,20 @@ function createApiRouter(deps) {
         return true;
       }
 
+      // --- Bounded runtime diagnostics (issue #39), admin-only ---
+      if (parsed.pathname === '/api/v1/diagnostics' && req.method === 'GET') {
+        if (!ROLES.ADMIN.includes(account.role)) {
+          sendJson(res, 403, { error: 'Admin role required for diagnostics' });
+          return true;
+        }
+        if (!deps.diagnostics) {
+          sendJson(res, 503, { error: 'Diagnostics not wired' });
+          return true;
+        }
+        sendJson(res, 200, deps.diagnostics.snapshot());
+        return true;
+      }
+
       // --- Topology / discovery / actions / rules (issue #19) ---
       if (MODULE_NAMESPACES.has(parsed.pathname.split('/')[3])) {
         try {
@@ -455,7 +469,7 @@ function createApiRouter(deps) {
       }
 
       if (mutating) {
-        sendJson(res, 405, { error: 'This API supports authenticated session, backup/restore operations, vault, audit, topology, discovery, actions, rules and incidents endpoints only.' });
+        sendJson(res, 405, { error: 'This API supports authenticated session, backup/restore operations, vault, audit, topology, discovery, actions, rules, incidents and metrics endpoints only.' });
         return true;
       }
     }
@@ -510,6 +524,9 @@ function createApiRouter(deps) {
             const value = parsed.searchParams.get(key);
             if (value !== null) filters[key] = value;
           }
+          // Issue #39: bounded paging — limit/offset clamp inside the module.
+          filters.limit = parsed.searchParams.get('limit');
+          filters.offset = parsed.searchParams.get('offset');
           sendJson(res, 200, { nodes: deps.topology.listNodes(filters) });
           return;
         }
@@ -552,6 +569,9 @@ function createApiRouter(deps) {
           if (nodeId !== null) filters.nodeId = nodeId;
           if (relation !== null) filters.relation = relation;
           if (verified !== null) filters.verified = verified === 'true' || verified === '1';
+          // Issue #39: bounded paging — limit/offset clamp inside the module.
+          filters.limit = parsed.searchParams.get('limit');
+          filters.offset = parsed.searchParams.get('offset');
           sendJson(res, 200, { edges: deps.topology.listEdges(filters) });
           return;
         }
@@ -819,6 +839,59 @@ function createApiRouter(deps) {
         }
       }
       sendJson(res, 404, { error: 'Unknown incident endpoint' });
+      return;
+    }
+
+    // Issue #33: host metrics. Reads expose latest values, tiered history and
+    // cached negotiated capabilities for any authenticated session; mutations
+    // (operator+) run a manual collection against an agent endpoint and the
+    // aggregate/prune maintenance pass. Sensor values stay NULL when
+    // unavailable — never coerced to zero.
+    if (namespace === 'metrics') {
+      if (!deps.metrics) {
+        sendJson(res, 503, { error: 'Metrics endpoints are not wired' });
+        return;
+      }
+      const query = parsed.searchParams;
+      if (readOnly) {
+        if (sub === 'latest') {
+          const serviceId = query.get('service');
+          sendJson(res, 200, { service: serviceId, metrics: deps.metrics.latest(serviceId) });
+          return;
+        }
+        if (sub === 'history') {
+          const tier = query.get('tier') || 'raw';
+          const points = deps.metrics.history(query.get('service'), query.get('metric'), { tier, limit: query.get('limit'), sinceIso: query.get('since') });
+          sendJson(res, 200, { service: query.get('service'), metric: query.get('metric'), tier, points });
+          return;
+        }
+        if (sub === 'capabilities') {
+          sendJson(res, 200, { service: query.get('service'), capabilities: deps.metrics.capabilities(query.get('service')) });
+          return;
+        }
+        sendJson(res, 404, { error: 'Unknown metrics endpoint' });
+        return;
+      }
+      if (method !== 'POST') {
+        sendJson(res, 405, { error: 'Metrics endpoints support GET reads and POST collect/downsample only' });
+        return;
+      }
+      if (!allowOperator()) return;
+      if (sub === 'collect' && !segments[5]) {
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const result = await deps.metrics.collect(body.serviceId, body.baseUrl);
+        audit('metrics.collect', String(body.serviceId || ''), result);
+        sendJson(res, 200, result);
+        return;
+      }
+      if (sub === 'downsample' && !segments[5]) {
+        const body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+        const result = deps.metrics.downsample(body.nowIso || new Date().toISOString());
+        audit('metrics.downsample', null, result);
+        sendJson(res, 200, result);
+        return;
+      }
+      sendJson(res, 404, { error: 'Unknown metrics endpoint' });
       return;
     }
 

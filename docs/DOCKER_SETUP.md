@@ -23,13 +23,13 @@ docker compose ps
 docker compose logs -f nodedeck
 ```
 
-Open <http://127.0.0.1:8097>. The authenticated, read-only `GET /api/v1/diagnostics` endpoint runs
+Open <http://127.0.0.1:8097>. The authenticated, read-only `GET /api/v1/selftest` endpoint runs
 NodeDeck's deterministic self-test checks for SQLite integrity/schema,
 data-directory access, service configuration, scheduler health, probe-result
 freshness, notification queue state and backup freshness. It requires an
 operator or admin session. The report deliberately omits service names and
 target URLs; checks that cannot be performed are marked `not_tested`, not
-reported as successful. This first diagnostics milestone has no AI dependency
+reported as successful. This first self-test milestone has no AI dependency
 and does not run additional network probes or change configuration.
 
 `GET /api/v1/health` reports runtime and
@@ -107,9 +107,22 @@ require a server-side role check:
 - `POST /api/v1/setup`, `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/session`
 - `GET`/`POST /api/v1/backups`, `GET /api/v1/backups/<file>`, `POST /api/v1/restore`
 - `GET`/`PUT`/`DELETE /api/v1/vault`, `POST /api/v1/vault/<name>/test`, `GET /api/v1/audit`
-- Issue #19 namespaces: `topology`, `discovery`, `actions`, `rules` — reads need
-  any authenticated session, mutations need operator/admin, discovery runs are
-  admin-only.
+- Namespaces: `topology`, `discovery`, `actions`, `rules` and `incidents` — reads
+  need any authenticated session; mutations need operator/admin, except discovery
+  runs and incident retention pruning, which are admin-only.
+- Incidents: `GET /api/v1/incidents`, `GET /api/v1/incidents/<id>`,
+  `POST /api/v1/incidents/<id>/acknowledge|assign|annotate|resolve|reopen`,
+  `GET /api/v1/incidents/report/uptime?from=<ISO>&to=<ISO>`,
+  `GET /api/v1/incidents/export?format=json|csv`, and admin-only
+  `POST /api/v1/incidents/prune`.
+- Issue #33 namespace: `metrics` — `GET /api/v1/metrics/latest`,
+  `GET /api/v1/metrics/history` (tiers `raw`/`hour`/`day`) and
+  `GET /api/v1/metrics/capabilities` need any authenticated session;
+  `POST /api/v1/metrics/collect` and `POST /api/v1/metrics/downsample` need
+  operator/admin. Unavailable sensors are stored as null, never 0; retention
+  prunes raw rows after 24 h, hourly rollups after 7 days, daily rollups
+  after 90 days. Collection is driven by the probe-cycle hook when
+  `NODEDECK_METRICS_ENABLED=true`.
 
 Service configuration remains file-based; there is still no write API for
 configuration. Do not expose the stack unauthenticated on an untrusted network.
@@ -137,6 +150,9 @@ constrains accounts to exactly three roles: `admin`, `operator`, `viewer`.
 | Backup list / create / import / download | ✗ | ✓ | ✓ |
 | Discovery preview | ✗ | ✓ | ✓ |
 | Topology / actions / rules mutations | ✗ | ✓ | ✓ |
+| Incident reads, uptime reports and exports | ✓ | ✓ | ✓ |
+| Incident lifecycle operations | ✗ | ✓ | ✓ |
+| Incident retention pruning | ✗ | ✗ | ✓ |
 | Discovery run | ✗ | ✗ | ✓ |
 | Restore | ✗ | ✗ | ✓ |
 | Credential vault | ✗ | ✗ | ✓ |
@@ -193,12 +209,17 @@ later extension, not a setup requirement.
 | `NODEDECK_SECRET_KEY` | unset | Encryption key for the credential vault and backup secret sidecars; required for vault reads/writes |
 | `HOST` | `127.0.0.1` | Bind address (Compose overrides to `0.0.0.0` inside the container; the port publish stays localhost-only) |
 | `PORT` | `8097` | Listen port |
+| `NODEDECK_METRICS_ENABLED` | `false` | Opt-in host metrics collection from the integration agent's `/metrics` endpoints (issue #33) |
+| `NODEDECK_METRICS_AGENT_URL` | `http://127.0.0.1:8792` | Base URL of the agent whose host metrics are polled |
+| `NODEDECK_METRICS_SERVICE_ID` | `host-agent` | Service id stored for collected metric rows |
+| `NODEDECK_BENCH_TIERS` | `small,medium,large` | Comma-separated tiers run by `npm run bench` scale benchmark (issue #39) |
+| `NODEDECK_BENCH_OUT` | `reports/baseline.json` | JSON baseline report path written by the benchmark |
 
 Persistence is SQLite via Node's built-in `node:sqlite` module — no external
 dependencies. The schema is versioned: a `schema_migrations` table records
 applied versions, each migration runs inside its own transaction, and a failing
 migration rolls back completely so the database stays at the previous version.
-Current schema version: 6.
+Current schema version: 8.
 
 - v1: `services`, bounded `history_samples`, `meta`
 - v2: `accounts`, `sessions`, `vault_entries`, `audit_log`
@@ -212,6 +233,15 @@ Current schema version: 6.
   lifecycle store: derived outage rows, an append-only event log auditing every
   acknowledge/assign/annotate/resolve/reopen, and evidence links back to rule
   firings and probe samples so uptime reports stay reproducible
+- v7: adds `host_metrics` and `metric_aggregates` — issue #33 host telemetry:
+  raw per-sample rows (value stays NULL when a sensor is unavailable, never 0),
+  hourly and daily rollups, and service+metric+time indexes for dashboard lookups
+- v8: adds scale indexes for large graphs (issue #39): single-column endpoint
+  indexes on `topology_edges` (source/target) so filtered edge queries resolve
+  as MULTI-INDEX OR instead of full table scans, and a composite `(mode, status,
+  started_at)` covering index on `discovery_runs` for last-run lookups. Topology
+  list endpoints are bounded — default and hard cap of 500 rows with `limit`/
+  `offset` paging; the tag filter runs inside SQL so pages stay correct.
 
 Configuration semantics: when `config/services.json` is mounted, it is
 validated and seeded into the database; editing the file (mtime change)
@@ -332,7 +362,10 @@ uses a read-only root filesystem and stores mutable state under the persistent
 commands.
 
 The probe worker requests the URLs explicitly entered by the administrator.
-Only configure endpoints on networks you own or are authorised to monitor.
+Only configure endpoints on networks you own or are authorised to monitor. Webhook
+rules currently accept arbitrary HTTP(S) destinations; until destination allowlisting
+is implemented, grant operator access only to trusted users and do not expose rule
+management to semi-trusted accounts.
 
 The Compose file also caps resources (`cpus: '0.50'`, `memory: 256M`). The
 runtime is one Node process doing small HTTP probes and SQLite writes, so half
@@ -377,10 +410,11 @@ schema version, and schemas newer than the running app.
 - The existing browser dashboard still uses its original browser-side
   display/probe path for some widgets; API-driven dashboard rendering is a
   later migration.
-- Notifications, server-side integration adapters, a visual editor, OIDC login
-  and a write API for service configuration are not included yet; accounts,
-  roles, the encrypted credential vault, the audit log, and the topology /
-  discovery / actions / rules namespaces are.
+- Server-side integration adapters, OIDC login and a write API for service
+  configuration are not included yet. Built-in log and HTTP(S) webhook delivery,
+  automatic event-rule evaluation, a visual IF/THEN rule editor, incident
+  lifecycle management and uptime exports are implemented. Webhook destination
+  allowlisting remains a security follow-up (see issue #44).
 - The Compose file mounts `config/services.json` read-only. Keep this file
   private if it contains internal hostnames or addresses; do not commit your
   personal configuration.

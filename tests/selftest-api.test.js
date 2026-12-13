@@ -10,7 +10,7 @@ function invoke(role, method = 'GET') {
   const router = createApiRouter({
     version: 'test',
     auth: { resolveSession: () => ({ account: { id: 1, username: 'tester', role } }) },
-    diagnostics: { run: vi.fn(() => report) }
+    selftest: { run: vi.fn(() => report) }
   });
   const response = {
     statusCode: null,
@@ -24,23 +24,23 @@ function invoke(role, method = 'GET') {
     headers: { cookie: 'nodedeck_session=' + token, host: 'localhost' },
     socket: { remoteAddress: '127.0.0.1' }
   };
-  return router.handle(request, response, new URL('http://localhost/api/v1/diagnostics'))
+  return router.handle(request, response, new URL('http://localhost/api/v1/selftest'))
     .then(() => ({ response, report }));
 }
 
-describe('diagnostics API authorization', () => {
-  it('returns a diagnostics report to an operator', async () => {
+describe('self-test API authorization', () => {
+  it('returns a self-test report to an operator', async () => {
     const { response, report } = await invoke('operator');
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body)).toEqual(report);
   });
 
-  it('returns a diagnostics report to an admin', async () => {
+  it('returns a self-test report to an admin', async () => {
     const { response } = await invoke('admin');
     expect(response.statusCode).toBe(200);
   });
 
-  it('does not expose diagnostics to a viewer', async () => {
+  it('does not expose self-tests to a viewer', async () => {
     const { response } = await invoke('viewer');
     expect(response.statusCode).toBe(403);
   });

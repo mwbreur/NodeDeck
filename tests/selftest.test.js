@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createDiagnostics } = require('../server/diagnostics.js');
+const { createSelfTest } = require('../server/selftest.js');
 const cleanup = [];
 
 afterEach(() => {
@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function fixture(overrides = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'nodedeck-diagnostics-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'nodedeck-selftest-'));
   cleanup.push(dataDir);
   const now = Date.parse('2026-12-12T12:00:00.000Z');
   const defaults = {
@@ -28,10 +28,10 @@ function fixture(overrides = {}) {
     listBackups: () => [{ createdAt: new Date(now - 60_000).toISOString() }],
     now: () => now
   };
-  return createDiagnostics({ ...defaults, ...overrides });
+  return createSelfTest({ ...defaults, ...overrides });
 }
 
-describe('deterministic diagnostics', () => {
+describe('deterministic self-test', () => {
   it('returns a passing, evidence-backed report for a healthy installation', () => {
     const report = fixture().run();
     expect(report.status).toBe('pass');

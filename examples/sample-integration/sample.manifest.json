@@ -1,0 +1,14 @@
+{
+  "sdkVersion": 1,
+  "id": "sample-echo",
+  "version": "1.0.0",
+  "description": "Reference integration shipped with the SDK contract harness. Probes a configurable HTTP endpoint and reports it using the dashboard state taxonomy.",
+  "capabilities": ["net.http.get", "ui.widget.status"],
+  "configSchema": {
+    "baseUrl": { "type": "string", "required": true }
+  },
+  "healthCheck": { "timeoutMs": 5000 },
+  "widgets": [
+    { "type": "status-card", "title": "Sample service", "description": "Reachability of the configured endpoint." }
+  ]
+}

@@ -20,6 +20,8 @@ const { seedConfig } = require('./services');
 const { probe } = require('./probe');
 const { createScheduler } = require('./scheduler');
 const { createApiRouter } = require('./api');
+const { createDiagnostics } = require('./diagnostics');
+const { createMetrics } = require('./metrics');
 const { createAuth } = require('./auth');
 const { createVault } = require('./vault');
 const { createAudit } = require('./audit');
@@ -30,7 +32,7 @@ const { createActionRegistry } = require('./actions');
 const { createOutbox } = require('./outbox');
 const { createNotifier } = require('./notifier');
 const { createIncidents } = require('./incidents');
-const { createDiagnostics } = require('./diagnostics');
+const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
 const {
   BackupError,
@@ -58,6 +60,13 @@ const BACKUP_INTERVAL_MS = Number(process.env.NODEDECK_BACKUP_INTERVAL_MS || 0);
 const SESSION_TTL_MS = Number(process.env.NODEDECK_SESSION_TTL_MS || 43_200_000);
 const KIOSK_MODE = process.env.NODEDECK_KIOSK === '1' || process.env.NODEDECK_KIOSK === 'true';
 const SECRET_KEY = process.env.NODEDECK_SECRET_KEY || '';
+
+// Issue #33: host metrics polling of the integration agent (opt-in, off by
+// default). NODEDECK_METRICS_ENABLED=true turns collection on; the agent base
+// URL and target id below point at its /metrics endpoints.
+const METRICS_ENABLED = process.env.NODEDECK_METRICS_ENABLED === 'true' || process.env.NODEDECK_METRICS_ENABLED === '1';
+const METRICS_AGENT_URL = process.env.NODEDECK_METRICS_AGENT_URL || 'http://127.0.0.1:8792';
+const METRICS_TARGET_ID = process.env.NODEDECK_METRICS_SERVICE_ID || 'host-agent';
 
 let shuttingDown = false;
 
@@ -123,6 +132,16 @@ async function main() {
   // audit instance.
   const incidentsInstance = createIncidents({ db, audit: auditInstance });
 
+  // Issue #33: opt-in host metrics. Disabled unless NODEDECK_METRICS_ENABLED
+  // is true; collection rides the probe-cycle hook, aggregation+pruning at most
+  // hourly. Manual collect/downsample reach the same instance via the API.
+  const metricsInstance = createMetrics({
+    db,
+    audit: auditInstance,
+    config: { metrics: { enabled: METRICS_ENABLED } }
+  });
+  let lastMetricsDownsampleMs = 0;
+
   // Issue #30/#35: after each probe cycle, derive incidents for ONLY the
   // services whose samples were persisted this cycle, evaluate rules for them,
   // then drain the notification outbox. The scheduler contains hook failures
@@ -134,6 +153,24 @@ async function main() {
       incidentsInstance.derive(serviceIds);
       ruleEngine.evaluate({ serviceIds });
       await notifier.dispatchOnce(10);
+      // Issue #33: poll the agent's metrics endpoints, then run the hourly
+      // aggregate+prune pass. Telemetry is best-effort: an unreachable agent
+      // or a metrics failure never breaks the cycle or starves alerting.
+      if (METRICS_ENABLED) {
+        try {
+          await metricsInstance.collect(METRICS_TARGET_ID, METRICS_AGENT_URL);
+        } catch {
+          // Contained: scheduling and alerting continue regardless.
+        }
+        if (Date.now() - lastMetricsDownsampleMs >= 3_600_000) {
+          lastMetricsDownsampleMs = Date.now();
+          try {
+            metricsInstance.downsample(new Date().toISOString());
+          } catch {
+            // Contained likewise.
+          }
+        }
+      }
     }
   });
   scheduler.setServices(services);
@@ -231,9 +268,12 @@ async function main() {
     }
   }
 
-  // Issue #52 first milestone: deterministic diagnostics are always available
+  // Issue #39 bounded metrics snapshot served at /api/v1/diagnostics (admin-only).
+  const diagnosticsInstance = createDiagnostics({ db, getSchemaVersion: () => getSchemaVersion(db) });
+
+  // Issue #52 first milestone: deterministic self-test checks are always available
   // without an LLM, provider, model download, or additional runtime dependency.
-  const diagnostics = createDiagnostics({
+  const selftestInstance = createSelfTest({
     db,
     dataDir: DATA_DIR,
     getServices: () => store.listServices(),
@@ -256,8 +296,7 @@ async function main() {
     importBackup,
     getBackupFile,
     restoreByName,
-    diagnostics
-    ,
+    selftest: selftestInstance,
     auth: createAuth({ db, sessionTtlMs: SESSION_TTL_MS }),
     vault: vaultInstance,
     topology: topologyStore,
@@ -265,8 +304,10 @@ async function main() {
     actions: actionRegistry,
     rules: ruleEngine,
     incidents: incidentsInstance,
+    metrics: metricsInstance,
     audit: auditInstance,
     outbox: outboxInstance,
+    diagnostics: diagnosticsInstance,
     kiosk: KIOSK_MODE,
     sessionTtlMs: SESSION_TTL_MS
   });
@@ -305,6 +346,7 @@ async function main() {
       console.log('[NodeDeck] scheduled backups every ' + BACKUP_INTERVAL_MS + ' ms into ' + BACKUP_DIR + ' (keep ' + BACKUP_KEEP + ')');
     }
   });
+  diagnosticsInstance.start();
   scheduler.start();
 
   function shutdown(signal) {
@@ -314,6 +356,7 @@ async function main() {
     // Force-exit safety net if connections refuse to drain.
     setTimeout(() => process.exit(1), 10_000).unref();
     scheduledBackups.stop();
+    diagnosticsInstance.stop();
     scheduler.stop().then(() => {
       server.close(() => {
         db.close();
