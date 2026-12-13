@@ -163,6 +163,40 @@ Docker API has its own session/CSRF posture (see DOCKER_SETUP.md).
    agent config in `agent/config.example.json`.
 
 ## Tests
+## Host metrics endpoints (issue #33)
+
+Opt-in host telemetry over the same pairing-token-gated HTTP surface as
+`/status/*`. Enabled with `config.metrics.enabled = true` in the agent config;
+when disabled the paths 404 like any unknown route.
+
+- `GET /metrics/capabilities` — `{ protocolVersion: 1, enabled: true, capabilities: [{ name, unit, elevated }] }`
+- `GET /metrics/sample` — `{ protocolVersion: 1, collectedAt: <ISO>, metrics: { <name>: { value, unit, unavailable } } }`
+
+Metric names: `cpu_load` (ratio), `memory` (bytes), `filesystem` (bytes),
+`network` (bytes-per-s), `uptime` (seconds), `temperature` (celsius, elevated).
+`config.metrics.names` restricts the set (empty array = all six);
+`config.metrics.paths` overrides per-metric source files. Hard rule:
+`value === null` exactly when `unavailable === true` — sensors are never
+coerced to 0. Network rates need two polls for a baseline; counter resets
+report null rather than a bogus delta.
+
+Least privilege: readers only open whitelisted sysfs/procfs paths and run
+read-only commands; no credentials appear in payloads or logs. Temperature may
+require readable hwmon/sysfs thermal files — grant read access only where
+needed, or omit `temperature` from `names`. The server stores raw rows with
+NULL for unavailable sensors and rolls them up hourly/daily with retention
+pruning (24 h raw / 7 d hour / 90 d day).
+
 
 `tests/integrations.test.js` covers every parser with mock fixtures, the
 classifier mapping, probe isolation, and settings migration/sanitisation.
+
+## Community integration SDK (issue #37)
+
+Server-side integrations no longer have to be hand-written into core files:
+the community SDK (`sdk/sdk.js`) runs locally installed, explicitly approved
+packages behind a capability-gated adapter contract with checksum verification.
+The developer guide, manifest/widget schemas and the sample integration live in
+`docs/SDK.md` and `examples/sample-integration/`; the contract harness is
+`tests/sdk-contract.test.js`. The built-in browser widgets described above
+remain the shipped path; the SDK is the approved-package path for new services.

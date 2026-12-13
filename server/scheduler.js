@@ -33,57 +33,68 @@ function createScheduler(options) {
     return !Number.isFinite(checkedAt) || Date.now() - checkedAt >= service.intervalMs;
   }
 
-  async function runCycle() {
-    if (cycleRunning || state === 'stopped') return;
-    cycleRunning = true;
-    const startedAt = Date.now();
-    const controller = new AbortController();
-    activeController = controller;
-    try {
-      const latest = store.latestSamples();
-      const due = services.filter((service) => isDue(service, latest));
-      // Issue #30: collect the services whose samples were persisted this
-      // cycle so the post-cycle hook evaluates only affected services.
-      const recordedServiceIds = [];
-      // Keep probes concurrent enough for larger dashboards without allowing an
-      // unbounded fan-out against the monitored network.
-      for (let i = 0; i < due.length; i += batchSize) {
-        if (controller.signal.aborted) break;
-        await Promise.all(due.slice(i, i + batchSize).map(async (service) => {
-          inFlight += 1;
-          try {
-            const sample = await probeFn(service, controller.signal);
-            store.recordSample(service.id, sample);
-            recordedServiceIds.push(service.id);
-          } catch (error) {
-            failures += 1;
-            console.error('[NodeDeck] probe failed:', service.id + ':', error.message);
-          } finally {
-            inFlight -= 1;
-          }
-        }));
-      }
-      // Issue #30 isolation: a rule-evaluation or notification failure must
-      // never terminate probe scheduling — contain it and count it.
-      if (typeof onCycleComplete === 'function' && recordedServiceIds.length > 0) {
-        try {
-          await onCycleComplete(recordedServiceIds);
-        } catch (error) {
-          postCycleFailures += 1;
-          console.error('[NodeDeck] post-cycle rule evaluation failed:', error.message);
+  function runCycle() {
+    if (state === 'stopped') return Promise.resolve();
+    if (currentCycle) return currentCycle;
+
+    const cycle = (async () => {
+      const startedAt = Date.now();
+      const controller = new AbortController();
+      activeController = controller;
+      try {
+        const latest = store.latestSamples();
+        const due = services.filter((service) => isDue(service, latest));
+        // Collect the services whose samples were persisted this cycle so the
+        // post-cycle hook evaluates only affected services.
+        const recordedServiceIds = [];
+        // Keep probes concurrent enough for larger dashboards without allowing
+        // an unbounded fan-out against the monitored network.
+        for (let i = 0; i < due.length; i += batchSize) {
+          if (controller.signal.aborted) break;
+          await Promise.all(due.slice(i, i + batchSize).map(async (service) => {
+            inFlight += 1;
+            try {
+              const sample = await probeFn(service, controller.signal);
+              store.recordSample(service.id, sample);
+              recordedServiceIds.push(service.id);
+            } catch (error) {
+              failures += 1;
+              console.error('[NodeDeck] probe failed:', service.id + ':', error.message);
+            } finally {
+              inFlight -= 1;
+            }
+          }));
         }
+        // A rule-evaluation or notification failure must never terminate
+        // probe scheduling — contain it and count it.
+        if (typeof onCycleComplete === 'function' && recordedServiceIds.length > 0) {
+          try {
+            await onCycleComplete(recordedServiceIds);
+          } catch (error) {
+            postCycleFailures += 1;
+            console.error('[NodeDeck] post-cycle rule evaluation failed:', error.message);
+          }
+        }
+        cycles += 1;
+        lastCycleMs = Date.now() - startedAt;
+        lastCycleAt = new Date().toISOString();
+      } catch (error) {
+        failures += 1;
+        console.error('[NodeDeck] probe cycle failed:', error.message);
+      } finally {
+        activeController = null;
+        if (state === 'starting') state = 'ready';
       }
-      cycles += 1;
-      lastCycleMs = Date.now() - startedAt;
-      lastCycleAt = new Date().toISOString();
-    } catch (error) {
-      failures += 1;
-      console.error('[NodeDeck] probe cycle failed:', error.message);
-    } finally {
-      cycleRunning = false;
-      activeController = null;
-      if (state === 'starting') state = 'ready';
-    }
+    })();
+
+    currentCycle = cycle;
+    // Clear only after this exact cycle settles; a later cycle must not be
+    // cleared by an earlier promise's completion handler.
+    const clearCycle = () => {
+      if (currentCycle === cycle) currentCycle = null;
+    };
+    cycle.then(clearCycle, clearCycle);
+    return cycle;
   }
 
   function setServices(next) {
@@ -93,9 +104,9 @@ function createScheduler(options) {
   function start() {
     if (timer) return;
     state = 'starting';
-    timer = setInterval(() => { currentCycle = runCycle(); }, tickMs);
+    timer = setInterval(() => { void runCycle(); }, tickMs);
     timer.unref();
-    currentCycle = runCycle();
+    void runCycle();
   }
 
   // Stop ticking, abort any in-flight probes and settle the running cycle.
@@ -106,7 +117,7 @@ function createScheduler(options) {
       timer = null;
     }
     if (activeController) activeController.abort();
-    return currentCycle ? currentCycle.then(() => {}) : Promise.resolve();
+    return currentCycle || Promise.resolve();
   }
 
   function metrics() {

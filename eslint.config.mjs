@@ -32,6 +32,14 @@ export default [
     },
   },
   {
+    files: ['sdk/**/*.js', 'examples/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+  },
+  {
     files: ['scripts/**/*.js'],
     languageOptions: {
       ecmaVersion: 2022,

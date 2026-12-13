@@ -18,7 +18,7 @@
 //  4. compose.yaml keeps the safe posture: localhost-only port publish,
 //     read-only root filesystem, dropped capabilities, no-new-privileges,
 //     health check on /api/v1/health, read-only config mount.
-//  5. Dockerfile stays hardened: pinned base tag, non-root USER, HEALTHCHECK.
+//  5. Dockerfile stays hardened: pinned base tag or digest, non-root USER, HEALTHCHECK.
 //  6. The deployment guide keeps the "never expose an unauthenticated
 //     instance to an untrusted network" warning.
 
@@ -173,10 +173,17 @@ function checkCompose(composeText) {
 
 function checkDockerfile(dockerfileText) {
   const fromMatch = /^FROM\s+(\S+)/m.exec(dockerfileText);
-  // Exact version pin required (major.minor[.patch]); variant suffixes like -alpine are fine.
-  const pinned = Boolean(fromMatch && /^\d+\.\d+(\.\d+)?[-\w.]*$/.test(fromMatch[1].split(':')[1] || ''));
-  record('Dockerfile base image pinned to an exact tag', Boolean(pinned),
-    pinned ? '' : 'FROM ' + (fromMatch ? fromMatch[1] : '?') + ' is not an exact pinned tag');
+  // Issue #38: strongest pin wins. An @sha256 digest is exact by construction
+  // (and survives upstream retags); otherwise the tag must still be an exact
+  // version (major.minor[.patch]) — no :latest, no bare majors. Variant
+  // suffixes like -alpine remain fine on the tag part.
+  const ref = fromMatch ? fromMatch[1] : '';
+  const digestPinned = /@sha256:[a-f0-9]{64}$/.test(ref);
+  const tagPart = (ref.split('@')[0].split(':')[1]) || '';
+  const tagPinned = /^\d+\.\d+(\.\d+)?[-\w.]*$/.test(tagPart);
+  const pinned = Boolean(ref) && (digestPinned || tagPinned);
+  record('Dockerfile base image pinned to an exact tag or digest', Boolean(pinned),
+    pinned ? '' : 'FROM ' + (ref || '?') + ' is not an exact pinned tag or digest');
   record('Dockerfile runs as non-root USER', /^USER\s+(?!root)\S+/m.test(dockerfileText), '');
   record('Dockerfile HEALTHCHECK present', /HEALTHCHECK/.test(dockerfileText), '');
 }

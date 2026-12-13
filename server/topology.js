@@ -16,6 +16,22 @@ const SOURCES = ['manual', 'discovery', 'adapter'];
 const RELATIONS = ['depends_on', 'connects_to', 'member_of', 'hosts'];
 const NAME_MAX_LENGTH = 128;
 
+// Issue #39: list endpoints are bounded so a large graph cannot produce an
+// unbounded response. Default and hard cap are both 500 rows per page;
+// offset pages through the remainder.
+const LIST_DEFAULT_LIMIT = 500;
+const LIST_MAX_LIMIT = 500;
+
+function clampLimit(value) {
+  const n = Number.parseInt(value, 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, LIST_MAX_LIMIT) : LIST_DEFAULT_LIMIT;
+}
+
+function clampOffset(value) {
+  const n = Number.parseInt(value, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 const NODE_COLUMNS =
   'id, name, kind, source, labels, tags, created_at AS createdAt, updated_at AS updatedAt';
 const EDGE_COLUMNS =
@@ -162,17 +178,21 @@ function createTopologyStore(db) {
     if (typeof options.q === 'string' && options.q.length > 0) {
       // Escape LIKE metacharacters so user input cannot widen the match.
       clauses.push("name LIKE ? ESCAPE '\\'");
-      params.push('%' + options.q.replace(/[\\%_]/g, (char) => '\\' + char) + '%');
+      params.push('%' + options.q.replace(/[%_]/g, (char) => '\\' + char) + '%');
     }
+    if (typeof options.tag === 'string' && options.tag.length > 0) {
+      // Issue #39: tag narrowing lives in SQL (json_each over the tags array
+      // column) so LIMIT/OFFSET bound the page correctly instead of
+      // filtering an unbounded result set after the fact.
+      clauses.push('EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)');
+      params.push(options.tag);
+    }
+    const limit = clampLimit(options.limit);
+    const offset = clampOffset(options.offset);
     const sql = 'SELECT ' + NODE_COLUMNS + ' FROM topology_nodes' +
       (clauses.length > 0 ? ' WHERE ' + clauses.join(' AND ') : '') +
-      ' ORDER BY name, id';
-    let nodes = db.prepare(sql).all(...params).map(toNode);
-    if (typeof options.tag === 'string' && options.tag.length > 0) {
-      // Tags live inside a JSON array column; filter after parsing.
-      nodes = nodes.filter((node) => Array.isArray(node.tags) && node.tags.includes(options.tag));
-    }
-    return nodes;
+      ' ORDER BY name, id LIMIT ? OFFSET ?';
+    return db.prepare(sql).all(...params, limit, offset).map(toNode);
   }
 
   function getNode(idOrName) {
@@ -297,8 +317,12 @@ function createTopologyStore(db) {
     }
     const sql = 'SELECT ' + EDGE_COLUMNS + ' FROM topology_edges' +
       (clauses.length > 0 ? ' WHERE ' + clauses.join(' AND ') : '') +
-      ' ORDER BY created_at, id';
-    return db.prepare(sql).all(...params).map(toEdge);
+      ' ORDER BY created_at, id LIMIT ? OFFSET ?';
+    // Issue #39: bounded paging; the nodeId OR-filter resolves over
+    // idx_edges_source / idx_edges_target (migration v8).
+    const limit = clampLimit(options.limit);
+    const offset = clampOffset(options.offset);
+    return db.prepare(sql).all(...params, limit, offset).map(toEdge);
   }
 
   function deleteEdge(id) {

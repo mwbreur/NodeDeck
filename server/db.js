@@ -235,6 +235,43 @@ const MIGRATIONS = [
       );
     }
   }
+  ,
+  {
+    // Issue #33: host metrics. Raw per-sample rows keep value NULL whenever a
+    // sensor is unavailable (never coerced to 0); metric_aggregates holds the
+    // hourly ('hour') and daily ('day') rollups; the indexes serve the
+    // service+metric+time lookups the dashboard issues.
+    version: 7,
+    up(db) {
+      db.exec(
+        'CREATE TABLE host_metrics (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, metric TEXT NOT NULL, ' +
+        'value REAL, unit TEXT, collected_at TEXT NOT NULL, tier TEXT NOT NULL DEFAULT \'raw\')'
+      );
+      db.exec(
+        'CREATE TABLE metric_aggregates (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, metric TEXT NOT NULL, ' +
+        'bucket_start TEXT NOT NULL, bucket_end TEXT NOT NULL, avg REAL, min REAL, max REAL, ' +
+        'samples INTEGER NOT NULL, tier TEXT NOT NULL)'
+      );
+     db.exec('CREATE INDEX idx_host_metrics_svc ON host_metrics (service_id, metric, collected_at)');
+     db.exec('CREATE INDEX idx_agg_svc ON metric_aggregates (service_id, metric, bucket_start)');
+   }
+ }
+  ,
+  {
+    // Issue #39: scale indexes. Edge lookups filter by either endpoint
+    // (OR across source/target) — verified to resolve as MULTI-INDEX OR over
+    // the two single-column indexes. The discovery last-run query filters
+    // mode+status and orders by started_at, so a composite index covers both
+    // the filter and the ordering (reverse scan, no temp b-tree).
+    version: 8,
+    up(db) {
+      db.exec('CREATE INDEX IF NOT EXISTS idx_edges_source ON topology_edges (source_node_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_edges_target ON topology_edges (target_node_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_discovery_run ON discovery_runs (mode, status, started_at)');
+    }
+  }
 ];
 
 module.exports = { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS, DB_FILENAME };

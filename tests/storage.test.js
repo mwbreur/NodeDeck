@@ -50,12 +50,12 @@ describe('SQLite migrations', () => {
     const { db } = openTemp();
     expect(getSchemaVersion(db)).toBe(0);
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(6);
+    expect(getSchemaVersion(db)).toBe(8);
     // Second run must be a no-op: no duplicate rows, no errors.
     runMigrations(db, MIGRATIONS);
-    expect(getSchemaVersion(db)).toBe(6);
+    expect(getSchemaVersion(db)).toBe(8);
     const rows = db.prepare('SELECT version FROM schema_migrations').all();
-    expect(rows.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(rows.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(hasTable(db, 'services')).toBe(true);
     expect(hasTable(db, 'history_samples')).toBe(true);
     expect(hasTable(db, 'topology_nodes')).toBe(true);
@@ -165,8 +165,11 @@ describe('seedConfig mtime workflow', () => {
     expect(skipped[0].id).toBe('router');
     expect(store.listServices()[0].id).toBe('router');
 
-    // Touching the file (new mtime) re-seeds into the database.
+    // Force a distinct mtime instead of relying on filesystem timestamp
+    // resolution or how quickly the test runner performs consecutive writes.
     writeFileSync(file, JSON.stringify([{ id: 'nas', name: 'NAS', url: 'http://192.168.1.20/', intervalMs: 60000 }]));
+    const changedMtimeMs = statSync(file).mtimeMs + 2_000;
+    utimesSync(file, changedMtimeMs / 1000, changedMtimeMs / 1000);
     const reseeded = await seedConfig(store, file);
     expect(reseeded[0].id).toBe('nas');
     expect(store.listServices()[0].id).toBe('nas');
@@ -181,6 +184,11 @@ describe('seedConfig mtime workflow', () => {
       { id: 'dup', name: 'Dup', url: 'http://192.168.1.1/' },
       { id: 'dup', name: 'Dup', url: 'http://192.168.1.2/' }
     ]));
+    // Back-to-back writes can land in the same truncated millisecond, which
+    // would leave the mtime stamp unchanged and make seedConfig skip the
+    // re-seed path entirely. Pin a clearly newer mtime so the validation
+    // path below is exercised deterministically.
+    utimesSync(file, Date.now() / 1000, Date.now() / 1000 + 5);
     await expect(seedConfig(store, file)).rejects.toThrow('Duplicate service id');
     expect(store.listServices()[0].id).toBe('nas');
   });
