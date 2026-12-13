@@ -35,7 +35,13 @@ function withNotifier(notifierOverrides = {}) {
   const outbox = createOutbox({ db, audit, now: () => clock });
   const logged = [];
   const logger = { info: (line) => logged.push(line) };
-  const notifier = createNotifier({ outbox, audit, logger, ...notifierOverrides });
+  // Issue #44: webhook delivery resolves hostnames before fetching; default
+  // the injected lookup to a public address so tests never hit real DNS.
+  const notifier = createNotifier({
+    outbox, audit, logger,
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    ...notifierOverrides
+  });
   cleanup.push({ db, dir });
 
   const ruleId = `rule-${++ruleSeq}`;

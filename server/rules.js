@@ -23,6 +23,7 @@
 // firings; firings of removed services are retained as-is.
 
 const crypto = require('node:crypto');
+const { validateWebhookUrl } = require('./webhookPolicy');
 
 const METRICS = ['state', 'latency_ms', 'status_code'];
 const OPERATORS = ['eq', 'ne', 'gt', 'lt', 'changed'];
@@ -171,6 +172,15 @@ function validateSpec(spec) {
     }
     if (url.length > WEBHOOK_URL_MAX_CHARS) {
       invalid('params.url must be at most ' + WEBHOOK_URL_MAX_CHARS + ' characters.');
+    }
+    // Issue #44: SSRF guard — WHATWG URL parsing, no embedded credentials,
+    // and literal internal addresses require an admin-managed allowlist
+    // entry (NODEDECK_WEBHOOK_ALLOWLIST). Resolved addresses of hostnames
+    // are re-checked at delivery time in the notifier.
+    try {
+      url = validateWebhookUrl(url);
+    } catch (error) {
+      invalid(error.message);
     }
   }
   const cooldownMs = normalizeBoundedInt(rawParams.cooldown_ms, 0, COOLDOWN_MAX_MS, 'params.cooldown_ms');
