@@ -209,18 +209,28 @@ function createIncidents(options) {
     const causeText = candidate.cause
       ? `${candidate.cause.state}${candidate.cause.statusCode != null ? ' ' + candidate.cause.statusCode : ''}${candidate.cause.error ? ': ' + candidate.cause.error : ''}`
       : null;
-    db.prepare(
-      'INSERT INTO incidents (id, service_id, started_at, ended_at, cause, group_key, status, ' +
-      'resolved_at, resolved_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(
-      id, serviceId, candidate.startedAt, candidate.endedAt, causeText, groupKey, status,
-      status === 'resolved' ? (candidate.endedAt || isoNow()) : null,
-      status === 'resolved' ? 'system' : null,
-      isoNow(), isoNow()
-    );
-    recordEvent(id, 'create', actor ?? 'system', { serviceId, cause: causeText, groupKey });
-    recordAudit('incident.create', id, { actor: actor ?? 'system', serviceId, startedAt: candidate.startedAt });
-    linkEvidenceFor(id, serviceId, candidate.startedAt, candidate.endedAt);
+    // Keep the incident row, lifecycle event, audit entry and evidence links
+    // atomic. If audit persistence fails, a later scheduler cycle must be able
+    // to retry creation rather than treating a partially-created row as done.
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        'INSERT INTO incidents (id, service_id, started_at, ended_at, cause, group_key, status, ' +
+        'resolved_at, resolved_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        id, serviceId, candidate.startedAt, candidate.endedAt, causeText, groupKey, status,
+        status === 'resolved' ? (candidate.endedAt || isoNow()) : null,
+        status === 'resolved' ? 'system' : null,
+        isoNow(), isoNow()
+      );
+      recordEvent(id, 'create', actor ?? 'system', { serviceId, cause: causeText, groupKey });
+      recordAudit('incident.create', id, { actor: actor ?? 'system', serviceId, startedAt: candidate.startedAt });
+      linkEvidenceFor(id, serviceId, candidate.startedAt, candidate.endedAt);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
     return id;
   }
 
