@@ -1,0 +1,97 @@
+{
+  "generatedAt": "2026-12-13T00:34:49.479Z",
+  "gitHead": "4aa2bc2",
+  "tiers": {
+    "small": {
+      "results": {
+        "ingestMs": 36,
+        "latestMs": 3,
+        "edgeQueryMs": 0.520041,
+        "p95ServicesMs": 5.2,
+        "p95HealthMs": 7.7
+      },
+      "budgets": {
+        "ingestMs": 3000,
+        "latestMs": 500,
+        "edgeQueryMs": 200,
+        "p95ServicesMs": 25,
+        "p95HealthMs": 15,
+        "peakRssMB": 200
+      },
+      "failures": [
+        "peakRssMB: undefined > budget 200"
+      ]
+    },
+    "medium": {
+      "results": {
+        "ingestMs": 295,
+        "latestMs": 10,
+        "edgeQueryMs": 0.179945,
+        "p95ServicesMs": 17.1,
+        "p95HealthMs": 9.9
+      },
+      "budgets": {
+        "ingestMs": 12000,
+        "latestMs": 1500,
+        "edgeQueryMs": 400,
+        "p95ServicesMs": 40,
+        "p95HealthMs": 25,
+        "peakRssMB": 350
+      },
+      "failures": [
+        "peakRssMB: undefined > budget 350"
+      ]
+    },
+    "large": {
+      "results": {
+        "ingestMs": 1778,
+        "latestMs": 70,
+        "edgeQueryMs": 0.296461,
+        "p95ServicesMs": 15.3,
+        "p95HealthMs": 8.4
+      },
+      "budgets": {
+        "ingestMs": 25000,
+        "latestMs": 3000,
+        "edgeQueryMs": 800,
+        "p95ServicesMs": 60,
+        "p95HealthMs": 40,
+        "peakRssMB": 500
+      },
+      "failures": [
+        "peakRssMB: undefined > budget 500"
+      ]
+    }
+  },
+  "global": {
+    "eventLoopLagMs": 994,
+    "peakRssMB": 96
+  },
+  "budgets": {
+    "small": {
+      "ingestMs": 3000,
+      "latestMs": 500,
+      "edgeQueryMs": 200,
+      "p95ServicesMs": 25,
+      "p95HealthMs": 15,
+      "peakRssMB": 200
+    },
+    "medium": {
+      "ingestMs": 12000,
+      "latestMs": 1500,
+      "edgeQueryMs": 400,
+      "p95ServicesMs": 40,
+      "p95HealthMs": 25,
+      "peakRssMB": 350
+    },
+    "large": {
+      "ingestMs": 25000,
+      "latestMs": 3000,
+      "edgeQueryMs": 800,
+      "p95ServicesMs": 60,
+      "p95HealthMs": 40,
+      "peakRssMB": 500
+    }
+  },
+  "pass": false
+}

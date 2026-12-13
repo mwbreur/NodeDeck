@@ -20,6 +20,7 @@ const { seedConfig } = require('./services');
 const { probe } = require('./probe');
 const { createScheduler } = require('./scheduler');
 const { createApiRouter } = require('./api');
+const { createDiagnostics } = require('./diagnostics');
 const { createMetrics } = require('./metrics');
 const { createAuth } = require('./auth');
 const { createVault } = require('./vault');
@@ -266,6 +267,8 @@ async function main() {
     }
   }
 
+  const diagnosticsInstance = createDiagnostics({ db, getSchemaVersion: () => getSchemaVersion(db) });
+
   const api = createApiRouter({
     version: VERSION,
     getServices: () => services,
@@ -288,6 +291,7 @@ async function main() {
     metrics: metricsInstance,
     audit: auditInstance,
     outbox: outboxInstance,
+    diagnostics: diagnosticsInstance,
     kiosk: KIOSK_MODE,
     sessionTtlMs: SESSION_TTL_MS
   });
@@ -326,6 +330,7 @@ async function main() {
       console.log('[NodeDeck] scheduled backups every ' + BACKUP_INTERVAL_MS + ' ms into ' + BACKUP_DIR + ' (keep ' + BACKUP_KEEP + ')');
     }
   });
+  diagnosticsInstance.start();
   scheduler.start();
 
   function shutdown(signal) {
@@ -335,6 +340,7 @@ async function main() {
     // Force-exit safety net if connections refuse to drain.
     setTimeout(() => process.exit(1), 10_000).unref();
     scheduledBackups.stop();
+    diagnosticsInstance.stop();
     scheduler.stop().then(() => {
       server.close(() => {
         db.close();

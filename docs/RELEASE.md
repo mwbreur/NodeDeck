@@ -80,7 +80,7 @@ gate until renewed. Current exceptions: **none**.
 
 | Path | Test | What it proves |
 |---|---|---|
-| Schema upgrade | `tests/upgrade.test.js` | A volume at **every** prior schema version (v1–v6) upgrades to current (v7) with all seeded rows preserved; migrations idempotent; a mid-migration failure rolls back leaving the previous version intact and usable. |
+| Schema upgrade | `tests/upgrade.test.js` | A volume at **every** prior schema version (v1–v7) upgrades to current (v8) with all seeded rows preserved; migrations idempotent; a mid-migration failure rolls back leaving the previous version intact and usable. |
 | Interrupted restore | `tests/recovery.test.js` | Failure at the atomic-swap point leaves the previous database byte-identical, staging file cleaned up, integrity ok. |
 | Restart recovery | `tests/recovery.test.js` | A restored volume boots a fresh instance that serves the restored data and exits cleanly (0) on SIGTERM. |
 | Backup integrity | `tests/backup.test.js` | Checksum tamper, corruption, and newer-schema backups are refused. |

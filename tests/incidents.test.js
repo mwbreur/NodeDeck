@@ -312,8 +312,8 @@ describe('export and retention', () => {
     expect(orphanEvents.c).toBe(0);
   });
 
-  it('migration v6 is applied and version reads 6', () => {
+  it('current migration version is applied and reads 8', () => {
     const { db } = withDb();
-    expect(getSchemaVersion(db)).toBe(7);
+    expect(getSchemaVersion(db)).toBe(8);
   });
 });

@@ -422,6 +422,20 @@ function createApiRouter(deps) {
         return true;
       }
 
+      // --- Bounded runtime diagnostics (issue #39), admin-only ---
+      if (parsed.pathname === '/api/v1/diagnostics' && req.method === 'GET') {
+        if (!ROLES.ADMIN.includes(account.role)) {
+          sendJson(res, 403, { error: 'Admin role required for diagnostics' });
+          return true;
+        }
+        if (!deps.diagnostics) {
+          sendJson(res, 503, { error: 'Diagnostics not wired' });
+          return true;
+        }
+        sendJson(res, 200, deps.diagnostics.snapshot());
+        return true;
+      }
+
       // --- Topology / discovery / actions / rules (issue #19) ---
       if (MODULE_NAMESPACES.has(parsed.pathname.split('/')[3])) {
         try {
@@ -488,6 +502,9 @@ function createApiRouter(deps) {
             const value = parsed.searchParams.get(key);
             if (value !== null) filters[key] = value;
           }
+          // Issue #39: bounded paging — limit/offset clamp inside the module.
+          filters.limit = parsed.searchParams.get('limit');
+          filters.offset = parsed.searchParams.get('offset');
           sendJson(res, 200, { nodes: deps.topology.listNodes(filters) });
           return;
         }
@@ -530,6 +547,9 @@ function createApiRouter(deps) {
           if (nodeId !== null) filters.nodeId = nodeId;
           if (relation !== null) filters.relation = relation;
           if (verified !== null) filters.verified = verified === 'true' || verified === '1';
+          // Issue #39: bounded paging — limit/offset clamp inside the module.
+          filters.limit = parsed.searchParams.get('limit');
+          filters.offset = parsed.searchParams.get('offset');
           sendJson(res, 200, { edges: deps.topology.listEdges(filters) });
           return;
         }

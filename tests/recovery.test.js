@@ -85,7 +85,7 @@ describe('interrupted restore', () => {
     existing.close();
     const beforeBytes = readFileSync(join(targetDir, 'nodedeck.db'));
 
-    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 7 });
+    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 8 });
 
     // Simulate an interruption exactly at the dangerous moment: the rename
     // that swaps staging -> target. node:fs builtins are a shared singleton
@@ -121,12 +121,12 @@ describe('restart recovery and graceful shutdown', () => {
     const dbPath = join(backupsDir, manifest.dbFile);
 
     const targetDir = tempDir('nodedeck-recovery-restart-');
-    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 7 });
+    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 8 });
     restoreBackup({ dbPath, manifest: validated, dataDir: targetDir });
 
     // The restored volume carries the data before any process touches it.
     const probe = openDatabase(targetDir);
-    expect(getSchemaVersion(probe)).toBe(7);
+    expect(getSchemaVersion(probe)).toBe(8);
     expect(createStore(probe).listServices().map((s) => s.id)).toEqual(['nas', 'router']);
     probe.close();
 

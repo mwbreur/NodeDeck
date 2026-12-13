@@ -195,12 +195,14 @@ later extension, not a setup requirement.
 | `NODEDECK_METRICS_ENABLED` | `false` | Opt-in host metrics collection from the integration agent's `/metrics` endpoints (issue #33) |
 | `NODEDECK_METRICS_AGENT_URL` | `http://127.0.0.1:8792` | Base URL of the agent whose host metrics are polled |
 | `NODEDECK_METRICS_SERVICE_ID` | `host-agent` | Service id stored for collected metric rows |
+| `NODEDECK_BENCH_TIERS` | `small,medium,large` | Comma-separated tiers run by `npm run bench` scale benchmark (issue #39) |
+| `NODEDECK_BENCH_OUT` | `reports/baseline.json` | JSON baseline report path written by the benchmark |
 
 Persistence is SQLite via Node's built-in `node:sqlite` module — no external
 dependencies. The schema is versioned: a `schema_migrations` table records
 applied versions, each migration runs inside its own transaction, and a failing
 migration rolls back completely so the database stays at the previous version.
-Current schema version: 7.
+Current schema version: 8.
 
 - v1: `services`, bounded `history_samples`, `meta`
 - v2: `accounts`, `sessions`, `vault_entries`, `audit_log`
@@ -217,6 +219,12 @@ Current schema version: 7.
 - v7: adds `host_metrics` and `metric_aggregates` — issue #33 host telemetry:
   raw per-sample rows (value stays NULL when a sensor is unavailable, never 0),
   hourly and daily rollups, and service+metric+time indexes for dashboard lookups
+- v8: adds scale indexes for large graphs (issue #39): single-column endpoint
+  indexes on `topology_edges` (source/target) so filtered edge queries resolve
+  as MULTI-INDEX OR instead of full table scans, and a composite `(mode, status,
+  started_at)` covering index on `discovery_runs` for last-run lookups. Topology
+  list endpoints are bounded — default and hard cap of 500 rows with `limit`/
+  `offset` paging; the tag filter runs inside SQL so pages stay correct.
 
 Configuration semantics: when `config/services.json` is mounted, it is
 validated and seeded into the database; editing the file (mtime change)

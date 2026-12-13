@@ -254,8 +254,22 @@ const MIGRATIONS = [
         'bucket_start TEXT NOT NULL, bucket_end TEXT NOT NULL, avg REAL, min REAL, max REAL, ' +
         'samples INTEGER NOT NULL, tier TEXT NOT NULL)'
       );
-      db.exec('CREATE INDEX idx_host_metrics_svc ON host_metrics (service_id, metric, collected_at)');
-      db.exec('CREATE INDEX idx_agg_svc ON metric_aggregates (service_id, metric, bucket_start)');
+     db.exec('CREATE INDEX idx_host_metrics_svc ON host_metrics (service_id, metric, collected_at)');
+     db.exec('CREATE INDEX idx_agg_svc ON metric_aggregates (service_id, metric, bucket_start)');
+   }
+ }
+  ,
+  {
+    // Issue #39: scale indexes. Edge lookups filter by either endpoint
+    // (OR across source/target) — verified to resolve as MULTI-INDEX OR over
+    // the two single-column indexes. The discovery last-run query filters
+    // mode+status and orders by started_at, so a composite index covers both
+    // the filter and the ordering (reverse scan, no temp b-tree).
+    version: 8,
+    up(db) {
+      db.exec('CREATE INDEX IF NOT EXISTS idx_edges_source ON topology_edges (source_node_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_edges_target ON topology_edges (target_node_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_discovery_run ON discovery_runs (mode, status, started_at)');
     }
   }
 ];

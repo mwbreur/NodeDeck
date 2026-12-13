@@ -7,7 +7,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "start": "node server/index.js",
-    "start:dev": "node --watch server/index.js"
+    "start:dev": "node --watch server/index.js",
+    "bench": "node scripts/bench.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
