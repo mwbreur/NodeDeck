@@ -307,6 +307,21 @@ describe('run mode', () => {
     expect(nodes[0].labels.discoveredAt).toBe(new Date(BASE_MS + 60001).toISOString());
   });
 
+  it('does not allow overlapping discovery scans in one process', async () => {
+    const env = await withDiscovery(
+      { enabled: '1', allowlist: '127.0.0.0/24', minIntervalMs: '60000' },
+      { ports: [await reservePort()] }
+    );
+    const firstPromise = env.discovery.run('127.0.0.0/24');
+    const second = await env.discovery.run('127.0.0.0/24');
+    expect(second.status).toBe('rate_limited');
+    await firstPromise;
+    const rows = env.db.prepare(
+      "SELECT status FROM discovery_runs WHERE mode = 'run' ORDER BY rowid"
+    ).all().map((row) => row.status);
+    expect(rows).toEqual(['ok', 'rate_limited']);
+  });
+
   it('refuses a second run inside the minimum interval and records rate_limited', async () => {
     const env = await withDiscovery(
       { enabled: '1', allowlist: '127.0.0.0/24', minIntervalMs: '60000' }
