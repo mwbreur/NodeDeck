@@ -165,8 +165,11 @@ describe('seedConfig mtime workflow', () => {
     expect(skipped[0].id).toBe('router');
     expect(store.listServices()[0].id).toBe('router');
 
-    // Touching the file (new mtime) re-seeds into the database.
+    // Force a distinct mtime instead of relying on filesystem timestamp
+    // resolution or how quickly the test runner performs consecutive writes.
     writeFileSync(file, JSON.stringify([{ id: 'nas', name: 'NAS', url: 'http://192.168.1.20/', intervalMs: 60000 }]));
+    const changedMtimeMs = statSync(file).mtimeMs + 2_000;
+    utimesSync(file, changedMtimeMs / 1000, changedMtimeMs / 1000);
     const reseeded = await seedConfig(store, file);
     expect(reseeded[0].id).toBe('nas');
     expect(store.listServices()[0].id).toBe('nas');
