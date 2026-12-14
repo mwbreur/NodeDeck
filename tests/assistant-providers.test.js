@@ -161,7 +161,7 @@ describe('assistant providers', () => {
       .rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE', status: 502 });
   });
 
-  it('oversized responses are refused before parsing', async () => {
+  it('oversized responses are refused before parsing with typed RESPONSE_TOO_LARGE', async () => {
     const fetch = fakeFetch(() => ({
       ok: true,
       status: 200,
@@ -171,7 +171,7 @@ describe('assistant providers', () => {
     env.providers.setSettings({ mode: 'ollama', baseUrl: 'http://localhost:11434', model: 'm' });
     await expect(env.providers.buildProvider()
       .complete([{ role: 'user', content: 'hi' }]))
-      .rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+      .rejects.toMatchObject({ code: 'RESPONSE_TOO_LARGE', status: 502 });
   });
 
   it('malformed JSON responses surface as PROVIDER_ERROR', async () => {

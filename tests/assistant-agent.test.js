@@ -198,6 +198,41 @@ describe('assistant agent loop', () => {
     expect(observation.content).toContain('CONFIRMATION_REQUIRED');
   });
 
+  it('sets ctx.approvedDiagnostics=true only when the server approvals store approves', async () => {
+    const approvals = { isApproved: vi.fn(() => true) };
+    const provider = scriptedProvider([FENCE({ tool: 'run_selftest', args: {} }), 'Selftest ran.']);
+    const tools = recordingTools(() => ({ status: 'pass', findings: [] }));
+    const agent = createAssistantAgent({ providers: provider, tools, approvals });
+    await agent.ask({ message: 'selftest', userRole: 'admin', actor: 'michiel' });
+    expect(tools.calls[0].name).toBe('run_selftest');
+    expect(tools.calls[0].ctx.approvedDiagnostics).toBe(true);
+    expect(approvals.isApproved).toHaveBeenCalledWith({ action: 'run_selftest', actor: 'michiel', role: 'admin' });
+  });
+
+  it('sets ctx.approvedDiagnostics=false when the approvals store does not approve', async () => {
+    const approvals = { isApproved: vi.fn(() => false) };
+    const provider = scriptedProvider([FENCE({ tool: 'run_selftest', args: {} }), 'Needs approval.']);
+    const tools = recordingTools(() => ({}));
+    const agent = createAssistantAgent({ providers: provider, tools, approvals });
+    await agent.ask({ message: 'selftest', userRole: 'operator', actor: 'someone' });
+    expect(tools.calls[0].ctx.approvedDiagnostics).toBe(false);
+  });
+
+  it('never takes the approval flag from model arguments (issue #64)', async () => {
+    const approvals = { isApproved: vi.fn(() => false) };
+    // The model tries to smuggle an approval through the tool arguments.
+    const provider = scriptedProvider([
+      FENCE({ tool: 'run_selftest', args: { approved: true, approvedDiagnostics: true, actor: 'admin' } }),
+      'Still needs approval.'
+    ]);
+    const tools = recordingTools(() => ({}));
+    const agent = createAssistantAgent({ providers: provider, tools, approvals });
+    await agent.ask({ message: 'selftest', userRole: 'viewer', actor: 'viewer-user' });
+    // Approval comes solely from the server store, which says no.
+    expect(tools.calls[0].ctx.approvedDiagnostics).toBe(false);
+    expect(approvals.isApproved).toHaveBeenCalledWith({ action: 'run_selftest', actor: 'viewer-user', role: 'viewer' });
+  });
+
   it('requires a provider and a tools object at construction time', () => {
     expect(() => createAssistantAgent({ providers: null, tools: recordingTools() })).toThrow(/provider/);
     expect(() => createAssistantAgent({ providers: scriptedProvider(['x']), tools: null })).toThrow(/tools\.run/);

@@ -40,6 +40,12 @@ class AssistantProviderError extends Error {
   }
 }
 
+// Issue #62: recognise abort errors across runtimes so a cancelled request is
+// reported as an abort, not mislabelled as a transport failure.
+function isAbortError(error) {
+  return Boolean(error) && (error.name === 'AbortError' || error.code === 'ABORT_ERR');
+}
+
 function getMeta(db, key) {
   const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key);
   return row && typeof row.value === 'string' ? row.value : null;
@@ -81,17 +87,7 @@ function normalizeModel(raw) {
   return raw.trim();
 }
 
-// Read the response as bounded text, then parse JSON. Size is checked BEFORE
-// parsing so a hostile or misconfigured endpoint cannot force unbounded buffers.
-async function readBoundedJson(res) {
-  if (typeof res.text !== 'function') {
-    throw new AssistantProviderError('PROVIDER_ERROR', 'Provider response has no readable body.', 502);
-  }
-  const text = await res.text();
-  if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) {
-    throw new AssistantProviderError('PROVIDER_ERROR',
-      `Provider response exceeds ${MAX_RESPONSE_BYTES} bytes.`, 502);
-  }
+function parseJsonOrThrow(text) {
   try {
     return JSON.parse(text);
   } catch {
@@ -99,18 +95,71 @@ async function readBoundedJson(res) {
   }
 }
 
-// Fetch wrapper with a hard timeout. Any transport failure becomes a typed
-// PROVIDER_UNAVAILABLE so the agent loop sees one clean error per provider.
-async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
+// Issue #62: read the response bounded. When the body is a real stream we read
+// incrementally and cancel as soon as the cap is crossed, so a hostile or
+// misconfigured endpoint cannot force unbounded buffering; exceeding it is a
+// typed RESPONSE_TOO_LARGE. Adapters/doubles without a stream body fall back to
+// a buffered read that still enforces the same cap before parsing.
+async function readBoundedJson(res, maxBytes = MAX_RESPONSE_BYTES) {
+  if (res && res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch { /* best effort */ }
+          throw new AssistantProviderError('RESPONSE_TOO_LARGE',
+            `Provider response exceeds ${maxBytes} bytes.`, 502);
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      if (error instanceof AssistantProviderError) throw error;
+      if (isAbortError(error)) {
+        throw Object.assign(new Error('Provider response stream aborted.'), { name: 'AbortError' });
+      }
+      throw new AssistantProviderError('PROVIDER_ERROR', 'Provider response stream failed.', 502);
+    }
+    return parseJsonOrThrow(Buffer.concat(chunks).toString('utf8'));
+  }
+  if (typeof res.text !== 'function') {
+    throw new AssistantProviderError('PROVIDER_ERROR', 'Provider response has no readable body.', 502);
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new AssistantProviderError('RESPONSE_TOO_LARGE',
+      `Provider response exceeds ${maxBytes} bytes.`, 502);
+  }
+  return parseJsonOrThrow(text);
+}
+
+// Fetch wrapper with a hard timeout, optionally linked to an external signal so
+// a client disconnect or agent deadline actually cancels the in-flight request.
+// Transport failures become a typed PROVIDER_UNAVAILABLE; a cancelled request
+// becomes an AbortError so the agent loop reports TIMEOUT rather than a hang.
+async function fetchWithTimeout(fetchImpl, url, init, timeoutMs, externalSignal) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternal = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternal, { once: true });
+  }
   try {
     return await fetchImpl(url, { ...init, signal: controller.signal });
   } catch (error) {
+    if (isAbortError(error)) {
+      throw Object.assign(new Error('Assistant provider request aborted.'), { name: 'AbortError' });
+    }
     throw new AssistantProviderError('PROVIDER_UNAVAILABLE',
       'Assistant provider unreachable: ' + (error instanceof Error ? error.message : String(error)), 502);
   } finally {
     clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternal);
   }
 }
 
@@ -200,12 +249,12 @@ function createAssistantProviders(options = {}) {
   // Ollama: POST {baseUrl}/api/chat, non-streaming chat completion.
   function ollamaProvider(settings) {
     return {
-      async complete(messages) {
+      async complete(messages, options = {}) {
         const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: settings.model, messages, stream: false })
-        }, timeoutMs);
+        }, timeoutMs, options.signal);
         if (!res.ok) {
           throw new AssistantProviderError('PROVIDER_ERROR',
             `Ollama responded with status ${res.status}.`, 502);
@@ -226,7 +275,7 @@ function createAssistantProviders(options = {}) {
   // OpenAI-compatible: POST {baseUrl}/chat/completions with the vault-held key.
   function openaiProvider(settings) {
     return {
-      async complete(messages) {
+      async complete(messages, options = {}) {
         const apiKey = vault.decrypt(API_KEY_VAULT_NAME); // internal only, never routed
         const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/chat/completions', {
           method: 'POST',
@@ -235,7 +284,7 @@ function createAssistantProviders(options = {}) {
             Authorization: 'Bearer ' + apiKey
           },
           body: JSON.stringify({ model: settings.model, messages })
-        }, timeoutMs);
+        }, timeoutMs, options.signal);
         if (!res.ok) {
           throw new AssistantProviderError('PROVIDER_ERROR',
             `OpenAI-compatible endpoint responded with status ${res.status}.`, 502);

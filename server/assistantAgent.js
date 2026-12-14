@@ -29,6 +29,22 @@ class AssistantUnavailableError extends Error {
   }
 }
 
+// Issue #62: the agent loop carries a hard wall-clock deadline. When it
+// expires (or the client disconnects) outstanding provider work is cancelled
+// and a typed, redacted TIMEOUT surfaces instead of a hang or raw provider text.
+class AssistantTimeoutError extends Error {
+  constructor(message = 'assistant request deadline exceeded') {
+    super(message);
+    this.name = 'AssistantTimeoutError';
+    this.code = 'TIMEOUT';
+    this.status = 504;
+  }
+}
+
+const DEFAULT_DEADLINE_MS = 60_000;
+const DEFAULT_TOOL_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_CONTEXT_BYTES = 256 * 1024;
+
 function normalizeProviders(providers) {
   const list = Array.isArray(providers) ? providers : [providers];
   const normalized = list.filter((provider) =>
@@ -101,12 +117,37 @@ function capReply(reply, maxReplyBytes) {
   return { reply: buffer.subarray(0, maxReplyBytes).toString('utf8'), cut: true };
 }
 
+// Issue #62: an abort error from fetch / AbortController, recognised across
+// runtimes (DOMException name, Node ABORT_ERR code).
+function isAbortError(error) {
+  return Boolean(error) && (error.name === 'AbortError' || error.code === 'ABORT_ERR');
+}
+
+// Race a provider promise against the abort signal so the loop stops at the
+// deadline even if the provider adapter ignores the signal and never settles.
+function raceAbort(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+    if (signal && signal.aborted) { abort(); return; }
+    const onAbort = () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => { if (signal) signal.removeEventListener('abort', onAbort); resolve(value); },
+      (error) => { if (signal) signal.removeEventListener('abort', onAbort); reject(error); }
+    );
+  });
+}
+
 function createAssistantAgent(options = {}) {
   const {
     providers,
     tools,
     maxToolCalls = 8,
     maxReplyBytes = 8192,
+    deadlineMs = DEFAULT_DEADLINE_MS,
+    toolTimeoutMs = DEFAULT_TOOL_TIMEOUT_MS,
+    maxContextBytes = DEFAULT_MAX_CONTEXT_BYTES,
+    approvals = null,
     now = () => Date.now()
   } = options;
 
@@ -116,19 +157,35 @@ function createAssistantAgent(options = {}) {
   const providerList = normalizeProviders(providers);
   const callLimit = Number.isInteger(maxToolCalls) && maxToolCalls >= 0 ? maxToolCalls : 8;
   const replyLimit = Number.isInteger(maxReplyBytes) && maxReplyBytes > 0 ? maxReplyBytes : 8192;
+  const deadlineLimit = Number.isFinite(deadlineMs) && deadlineMs > 0 ? deadlineMs : DEFAULT_DEADLINE_MS;
+  const toolTimeoutLimit = Number.isFinite(toolTimeoutMs) && toolTimeoutMs > 0 ? toolTimeoutMs : DEFAULT_TOOL_TIMEOUT_MS;
+  const contextLimit = Number.isFinite(maxContextBytes) && maxContextBytes > 0 ? maxContextBytes : DEFAULT_MAX_CONTEXT_BYTES;
 
-  async function callProvider(messages) {
+  // Issue #62: one attempt per provider, bounded by the abort signal. Typed
+  // provider errors (RESPONSE_TOO_LARGE / PROVIDER_ERROR / ...) pass through
+  // with their code intact; anything else becomes a redacted ASSISTANT_UNAVAILABLE
+  // that never carries the raw provider message (URLs, keys). A deadline abort
+  // becomes a typed TIMEOUT and stops trying further providers.
+  async function callProvider(messages, signal) {
     let lastError = null;
     for (const provider of providerList) {
       try {
-        const output = await provider.complete(messages);
+        const output = await raceAbort(Promise.resolve(provider.complete(messages, { signal })), signal);
         return typeof output === 'string' ? output : String(output === undefined || output === null ? '' : output);
       } catch (error) {
+        if (isAbortError(error)) {
+          lastError = new AssistantTimeoutError('assistant provider request timed out');
+          break; // the deadline is global; do not keep trying other providers
+        }
         lastError = error; // one attempt per provider, no retry storms
       }
     }
+    if (lastError instanceof AssistantTimeoutError) throw lastError;
+    if (lastError instanceof Error && typeof lastError.code === 'string' && lastError.name !== 'Error') {
+      throw lastError; // preserve the provider's typed code and redacted message
+    }
     throw new AssistantUnavailableError(
-      lastError instanceof Error ? `assistant provider failed: ${lastError.message}` : 'assistant provider failed');
+      'assistant provider failed');
   }
 
   function systemPrompt(registry) {
@@ -160,7 +217,12 @@ function createAssistantAgent(options = {}) {
     return 'low';
   }
 
-  async function ask({ message, userRole } = {}) {
+  // Issue #62/#64: ask() carries a deadline AbortController (optionally linked
+  // to a client-disconnect signal), an accumulated context-byte budget, a
+  // per-tool execution-time cap, and — for run_selftest only — an approval
+  // lookup against a server-side approvals store. approvedDiagnostics is never
+  // taken from model arguments; it comes solely from approvals.isApproved().
+  async function ask({ message, userRole, actor, signal } = {}) {
     let registry = [];
     if (typeof tools.registry === 'function') {
       try {
@@ -169,17 +231,48 @@ function createAssistantAgent(options = {}) {
         registry = [];
       }
     }
+    const systemContent = systemPrompt(registry);
+    const userContent = String(message === undefined || message === null ? '' : message);
     const messages = [
-      { role: 'system', content: systemPrompt(registry) },
-      { role: 'user', content: String(message === undefined || message === null ? '' : message) }
+      { role: 'system', content: systemContent },
+      { role: 'user', content: userContent }
     ];
+
+    const startedAt = now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), deadlineLimit);
+    const forwardAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', forwardAbort, { once: true });
+    }
 
     let toolCallsUsed = 0;
     let citations = [];
     let hardStop = false;
+    let stopReason = 'CALL_LIMIT';
+    let contextBytes = Buffer.byteLength(systemContent, 'utf8') + Buffer.byteLength(userContent, 'utf8');
 
+    const stoppedReply = () => {
+      if (stopReason === 'CONTEXT_BUDGET') {
+        return 'Stopped early: the conversation context budget was exceeded. '
+          + 'Narrow the question or start a new session to continue.';
+      }
+      if (stopReason === 'TOOL_TIMEOUT') {
+        return 'Stopped early: a tool exceeded its execution-time budget. '
+          + 'Answer based on the observations collected so far.';
+      }
+      return `Stopped early: the maximum of ${callLimit} tool calls was reached. `
+        + 'Answer based on the observations collected so far, or raise the limit deliberately.';
+    };
+
+    try {
     for (;;) {
-      const output = await callProvider(messages);
+      if (controller.signal.aborted || now() - startedAt >= deadlineLimit) {
+        throw new AssistantTimeoutError('assistant request deadline exceeded');
+      }
+      const output = await callProvider(messages, controller.signal);
+      contextBytes += Buffer.byteLength(output, 'utf8');
       const parsed = parseToolRequests(output);
 
       if (parsed.malformed) {
@@ -206,9 +299,22 @@ function createAssistantAgent(options = {}) {
 
       // Hard stop: the model wants more tools but the budget is exhausted.
       if (toolCallsUsed >= callLimit) {
-        const reply = `Stopped early: the maximum of ${callLimit} tool calls was reached. `
-          + 'Answer based on the observations collected so far, or raise the limit deliberately.';
-        const capped = capReply(reply, replyLimit);
+        const capped = capReply(stoppedReply(), replyLimit);
+        return {
+          reply: capped.reply,
+          citations,
+          confidence: confidenceFor(toolCallsUsed, citations),
+          toolCallsUsed,
+          truncated: true
+        };
+      }
+
+      // Issue #62: accumulated conversation bytes are capped; exceeding it is a
+      // bounded stop, not unbounded growth.
+      if (contextBytes > contextLimit) {
+        hardStop = true;
+        stopReason = 'CONTEXT_BUDGET';
+        const capped = capReply(stoppedReply(), replyLimit);
         return {
           reply: capped.reply,
           citations,
@@ -222,12 +328,21 @@ function createAssistantAgent(options = {}) {
       for (const call of parsed.calls) {
         if (toolCallsUsed >= callLimit) {
           hardStop = true;
+          stopReason = 'CALL_LIMIT';
           break;
         }
         toolCallsUsed += 1;
+        const ctx = { role: userRole };
+        // Issue #64: run_selftest approval is resolved server-side from the
+        // approvals store, keyed to the acting user + role. Model arguments can
+        // never set it (run_selftest allows no args, and ctx is built here).
+        if (call.tool === 'run_selftest' && approvals && typeof approvals.isApproved === 'function') {
+          ctx.approvedDiagnostics = approvals.isApproved({ action: 'run_selftest', actor, role: userRole }) === true;
+        }
         let observation;
+        const toolStartedAt = now();
         try {
-          observation = tools.run(call.tool, call.args, { role: userRole });
+          observation = tools.run(call.tool, call.args, ctx);
         } catch (error) {
           observation = {
             tool: call.tool,
@@ -235,15 +350,27 @@ function createAssistantAgent(options = {}) {
             message: error instanceof Error ? error.message : 'tool execution failed'
           };
         }
+        const toolDuration = now() - toolStartedAt;
         const text = JSON.stringify(observation === undefined ? null : observation);
+        contextBytes += Buffer.byteLength(text, 'utf8');
         citations = collectCitations(text, citations);
         messages.push({ role: 'tool', content: text });
+
+        // Issue #62: a single tool that overruns its time budget stops the loop.
+        if (toolDuration > toolTimeoutLimit) {
+          hardStop = true;
+          stopReason = 'TOOL_TIMEOUT';
+          break;
+        }
+        if (contextBytes > contextLimit) {
+          hardStop = true;
+          stopReason = 'CONTEXT_BUDGET';
+          break;
+        }
       }
 
       if (hardStop) {
-        const reply = `Stopped early: the maximum of ${callLimit} tool calls was reached. `
-          + 'Answer based on the observations collected so far, or raise the limit deliberately.';
-        const capped = capReply(reply, replyLimit);
+        const capped = capReply(stoppedReply(), replyLimit);
         return {
           reply: capped.reply,
           citations,
@@ -253,9 +380,22 @@ function createAssistantAgent(options = {}) {
         };
       }
     }
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', forwardAbort);
+    }
   }
 
   return { ask };
 }
 
-module.exports = { createAssistantAgent, AssistantUnavailableError, UNTRUSTED_DATA_WARNING, parseToolRequests };
+module.exports = {
+  createAssistantAgent,
+  AssistantUnavailableError,
+  AssistantTimeoutError,
+  UNTRUSTED_DATA_WARNING,
+  parseToolRequests,
+  DEFAULT_DEADLINE_MS,
+  DEFAULT_TOOL_TIMEOUT_MS,
+  DEFAULT_MAX_CONTEXT_BYTES
+};
