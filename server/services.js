@@ -11,6 +11,8 @@ const MAX_INTERVAL_MS = 300_000;
 
 const SEED_MTIME_META_KEY = 'services_seed_mtime';
 
+const SERVICE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
 function validateServices(value) {
   if (!Array.isArray(value)) throw new Error('services.json must contain an array');
   const ids = new Set();
@@ -18,7 +20,7 @@ function validateServices(value) {
     if (!item || typeof item !== 'object') throw new Error('Each service must be an object');
     const id = String(item.id || '').trim();
     const name = String(item.name || '').trim();
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id)) throw new Error('Invalid service id: ' + id);
+    if (!SERVICE_ID_PATTERN.test(id)) throw new Error('Invalid service id: ' + id);
     if (!name || name.length > 100) throw new Error('Service ' + id + ' needs a name (max 100 characters)');
     if (ids.has(id)) throw new Error('Duplicate service id: ' + id);
     ids.add(id);
@@ -31,6 +33,39 @@ function validateServices(value) {
     const intervalMs = Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, Number.isFinite(requested) ? requested : DEFAULT_INTERVAL_MS));
     return { id, name, url: parsed.toString(), intervalMs };
   });
+}
+
+// Non-mutating diagnostic validation (issue #61). Applies the same rules as
+// validateServices() to already-persisted records but never trims, clamps or
+// rewrites values — diagnostics must not silently normalize stored state.
+// Returns { valid, issues } where each issue is { index, code }. Codes are
+// fixed reason strings; they never carry URLs, hostnames or credentials.
+function inspectServices(value) {
+  if (!Array.isArray(value)) return { valid: false, issues: [{ code: 'NOT_ARRAY' }] };
+  const issues = [];
+  const seenIds = new Set();
+  value.forEach((item, index) => {
+    if (!item || typeof item !== 'object') {
+      issues.push({ index, code: 'NOT_OBJECT' });
+      return;
+    }
+    const id = String(item.id || '').trim();
+    if (!SERVICE_ID_PATTERN.test(id)) issues.push({ index, code: 'INVALID_ID' });
+    else if (seenIds.has(id)) issues.push({ index, code: 'DUPLICATE_ID' });
+    else seenIds.add(id);
+    const name = String(item.name || '').trim();
+    if (!name) issues.push({ index, code: 'MISSING_NAME' });
+    else if (name.length > 100) issues.push({ index, code: 'NAME_TOO_LONG' });
+    let parsed = null;
+    try { parsed = new URL(item.url); } catch { /* reported below */ }
+    if (!parsed) issues.push({ index, code: 'INVALID_URL' });
+    else if (!['http:', 'https:'].includes(parsed.protocol)) issues.push({ index, code: 'UNSUPPORTED_SCHEME' });
+    else if (parsed.username || parsed.password) issues.push({ index, code: 'EMBEDDED_CREDENTIALS' });
+    const intervalMs = Number(item.intervalMs);
+    if (!Number.isFinite(intervalMs)) issues.push({ index, code: 'INVALID_INTERVAL' });
+    else if (intervalMs < MIN_INTERVAL_MS || intervalMs > MAX_INTERVAL_MS) issues.push({ index, code: 'INTERVAL_OUT_OF_RANGE' });
+  });
+  return { valid: issues.length === 0, issues };
 }
 
 // Seed the configured services into the database from the mounted services
@@ -57,4 +92,4 @@ async function seedConfig(store, servicesFile) {
   return validated;
 }
 
-module.exports = { validateServices, seedConfig, SEED_MTIME_META_KEY, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, MAX_INTERVAL_MS };
+module.exports = { validateServices, inspectServices, seedConfig, SEED_MTIME_META_KEY, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, MAX_INTERVAL_MS };

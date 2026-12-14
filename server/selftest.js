@@ -3,10 +3,25 @@
 // Deterministic, read-only diagnostics. This module deliberately has no LLM,
 // network-probing, mutation, or provider dependency: it remains useful when
 // every optional assistant/provider feature is disabled or unavailable.
+// Backup validation reuses the canonical restore checks (validateBackup) and
+// service validation reuses the production rules (inspectServices); both are
+// read-only and injectable, defaulting to the real production implementations
+// so no wiring change is required. Findings never carry filesystem paths,
+// service URLs, hostnames or secret sidecar contents.
 
 const fs = require('node:fs');
+const path = require('node:path');
+
+const { validateBackup: defaultValidateBackup } = require('./backup.js');
+const { inspectServices: defaultInspectServices } = require('./services.js');
 
 const BACKUP_WARNING_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_BACKUP_SUBDIR = 'backups';
+const MAX_REASON_CODES = 20;
+
+// BackupError codes that indicate a manifest/checksum problem, as opposed to
+// snapshot integrity or schema-compatibility problems.
+const MANIFEST_CODES = new Set(['FORMAT_MISMATCH', 'MISSING_FILE', 'CHECKSUM_MISMATCH', 'SIZE_MISMATCH']);
 
 function createSelfTest(options = {}) {
   const {
@@ -19,8 +34,14 @@ function createSelfTest(options = {}) {
     expectedSchemaVersion = 0,
     listBackups = null,
     getOutboxStats = null,
+    backupDir = null,
+    validateBackup = defaultValidateBackup,
+    inspectServices = defaultInspectServices,
     now = () => Date.now()
   } = options;
+  // Production default mirrors the server's backup location (<dataDir>/backups)
+  // so existing wiring keeps working; inject backupDir for custom layouts.
+  const resolvedBackupDir = backupDir || (dataDir ? path.join(dataDir, DEFAULT_BACKUP_SUBDIR) : null);
 
   function run() {
     const generatedAt = new Date(now()).toISOString();
@@ -42,17 +63,34 @@ function createSelfTest(options = {}) {
         'SQLite integrity check could not be completed.');
     }
 
+    // Schema currency requires an exact version match: a newer schema is
+    // unsupported by this application (restore refuses it), an older one is
+    // behind expectations. Each case gets a distinct reason code.
     try {
       const current = Number(getSchemaVersion());
       const expected = Number(expectedSchemaVersion);
-      const currentValid = Number.isInteger(current) && Number.isInteger(expected) && current >= expected;
-      add('database.schema', 'database', currentValid ? 'pass' : 'warning',
-        currentValid ? 'info' : 'high',
-        currentValid ? 'Database schema is current.' : 'Database schema is older than the application expects.',
-        { currentVersion: Number.isFinite(current) ? current : null, expectedVersion: Number.isFinite(expected) ? expected : null });
+      if (!Number.isInteger(current) || !Number.isInteger(expected)) {
+        add('database.schema', 'database', 'failure', 'high',
+          'Database schema version could not be read.',
+          { reasonCode: 'unreadable', currentVersion: null, expectedVersion: null });
+      } else if (current === expected) {
+        add('database.schema', 'database', 'pass', 'info',
+          'Database schema matches the version the application expects.',
+          { reasonCode: 'current', currentVersion: current, expectedVersion: expected });
+      } else if (current > expected) {
+        add('database.schema', 'database', 'failure', 'high',
+          'Database schema is newer than the application supports (unsupported-newer-schema). ' +
+          'Upgrade NodeDeck before relying on this data.',
+          { reasonCode: 'unsupported-newer-schema', currentVersion: current, expectedVersion: expected });
+      } else {
+        add('database.schema', 'database', 'warning', 'high',
+          'Database schema is older than the application expects.',
+          { reasonCode: 'older-schema', currentVersion: current, expectedVersion: expected });
+      }
     } catch {
       add('database.schema', 'database', 'failure', 'high',
-        'Database schema version could not be read.');
+        'Database schema version could not be read.',
+        { reasonCode: 'unreadable' });
     }
 
     try {
@@ -65,28 +103,33 @@ function createSelfTest(options = {}) {
         'NodeDeck data directory is not accessible for read/write operations.');
     }
 
+    // Issue #61: validate persisted service records with the production rules
+    // (HTTP(S) only, no embedded credentials, ID/name rules, duplicate-ID
+    // detection, interval bounds) through a non-mutating inspector. Evidence
+    // carries safe counts and field-level reason codes only — never URLs,
+    // hostnames or credentials.
     let services;
     try {
       services = getServices();
-      if (!Array.isArray(services)) throw new Error('Service list is not an array');
-      // Reuse the production validator through the caller-supplied list. The
-      // check below is intentionally structural and never returns target URLs.
-      const ids = new Set();
-      for (const service of services) {
-        if (!service || typeof service.id !== 'string' || !service.id ||
-            typeof service.name !== 'string' || !service.name ||
-            typeof service.url !== 'string' || !Number.isFinite(Number(service.intervalMs))) {
-          throw new Error('Invalid service configuration');
-        }
-        if (ids.has(service.id)) throw new Error('Duplicate service identifier');
-        ids.add(service.id);
+      const inspection = inspectServices(services);
+      if (inspection.valid) {
+        add('services.configuration', 'services', 'pass', 'info',
+          'Configured services satisfy the production validation rules.',
+          { configured: services.length });
+      } else {
+        add('services.configuration', 'services', 'failure', 'high',
+          'One or more configured services violate the production validation rules.',
+          {
+            configured: Array.isArray(services) ? services.length : 0,
+            invalid: inspection.issues.length,
+            reasons: inspection.issues.slice(0, MAX_REASON_CODES)
+          });
+        services = [];
       }
-      add('services.configuration', 'services', 'pass', 'info',
-        'Configured services passed the diagnostics structure check.',
-        { configured: services.length });
     } catch {
+      // Distinguish "configuration is invalid" from "the check could not run".
       add('services.configuration', 'services', 'failure', 'high',
-        'One or more configured services have invalid or duplicate fields.');
+        'Service configuration could not be read.');
       services = [];
     }
 
@@ -177,37 +220,124 @@ function createSelfTest(options = {}) {
         'Notification queue diagnostics are not available.');
     }
 
-    if (typeof listBackups === 'function') {
-      try {
-        const backups = listBackups();
-        if (!Array.isArray(backups) || backups.length === 0) {
-          add('backups.availability', 'backups', 'warning', 'medium',
-            'No backup snapshots are currently available.');
-        } else {
-          const latest = backups
-            .map((backup) => Date.parse(backup.createdAt))
-            .filter(Number.isFinite)
-            .sort((a, b) => b - a)[0];
-          if (!Number.isFinite(latest)) {
-            add('backups.freshness', 'backups', 'not_tested', 'info',
-              'Backup timestamps could not be interpreted.');
-          } else {
-            const ageMs = Math.max(0, now() - latest);
-            const old = ageMs > BACKUP_WARNING_AGE_MS;
-            add('backups.freshness', 'backups', old ? 'warning' : 'pass',
-              old ? 'medium' : 'info',
-              old ? 'The newest backup is more than seven days old.' : 'A recent backup snapshot is available.',
-              { count: backups.length, ageHours: Math.floor(ageMs / 3_600_000) });
-          }
-        }
-      } catch {
-        add('backups.availability', 'backups', 'not_tested', 'info',
-          'Backup availability could not be checked.');
+    // Issue #60: report freshness, manifest/checksum validity and schema/
+    // integrity as separate findings. Validation runs the same canonical
+    // checks restore uses (validateBackup) against the newest snapshot.
+    // Restoreability is never claimed unless an actual restore validation ran;
+    // the restore finding stays 'not tested' in production.
+    const notTested = (id, summary) => add(id, 'backups', 'not_tested', 'info', summary);
+    const validateNewestBackup = (backup) => {
+      if (!resolvedBackupDir) {
+        notTested('backups.manifest', 'Backup validation could not run: no backup directory is configured.');
+        notTested('backups.integrity', 'Backup validation could not run: no backup directory is configured.');
+        return;
       }
-    } else {
+      const dbFile = backup && typeof backup.dbFile === 'string' ? backup.dbFile : null;
+      if (!dbFile) {
+        add('backups.manifest', 'backups', 'failure', 'high',
+          'The newest backup record does not reference a snapshot file.',
+          { reasonCode: 'MISSING_FILE' });
+        notTested('backups.integrity', 'Snapshot integrity was not checked: the backup record references no snapshot file.');
+        return;
+      }
+      const currentSchemaVersion = Number(expectedSchemaVersion);
+      try {
+        const validated = validateBackup(path.join(resolvedBackupDir, dbFile), backup, {
+          currentSchemaVersion: Number.isInteger(currentSchemaVersion) ? currentSchemaVersion : 0
+        });
+        add('backups.manifest', 'backups', 'pass', 'info',
+          'Newest backup manifest and checksum validate.',
+          { manifestVersion: Number(validated.manifestVersion) || null, checksumMatch: true });
+        add('backups.integrity', 'backups', 'pass', 'info',
+          'Newest backup snapshot passes SQLite integrity and schema checks.',
+          { schemaVersion: Number(validated.schemaVersion) || null });
+      } catch (error) {
+        // Evidence carries only the typed reason code — never the error
+        // message, which can contain filesystem paths or row contents.
+        const code = error && typeof error.code === 'string' ? error.code : 'VALIDATION_FAILED';
+        if (MANIFEST_CODES.has(code)) {
+          add('backups.manifest', 'backups', 'failure', 'high',
+            'Newest backup failed manifest or checksum validation.',
+            { reasonCode: code });
+          notTested('backups.integrity', 'Snapshot integrity was not checked because validation stopped at manifest/checksum.');
+        } else if (code === 'INTEGRITY_FAILED') {
+          add('backups.manifest', 'backups', 'pass', 'info',
+            'Newest backup manifest and checksum validate.',
+            { checksumMatch: true });
+          add('backups.integrity', 'backups', 'failure', 'critical',
+            'Newest backup snapshot failed the SQLite integrity check.',
+            { reasonCode: code });
+        } else if (code === 'SCHEMA_TOO_NEW') {
+          add('backups.manifest', 'backups', 'pass', 'info',
+            'Newest backup manifest and checksum validate.',
+            { checksumMatch: true });
+          add('backups.integrity', 'backups', 'failure', 'high',
+            'Newest backup carries a schema newer than this application supports (unsupported-newer-schema). ' +
+            'Upgrade NodeDeck before restoring this backup.',
+            { reasonCode: code });
+        } else if (code === 'SCHEMA_MISSING') {
+          add('backups.manifest', 'backups', 'pass', 'info',
+            'Newest backup manifest and checksum validate.',
+            { checksumMatch: true });
+          add('backups.integrity', 'backups', 'warning', 'medium',
+            'Newest backup snapshot carries no schema version.',
+            { reasonCode: code });
+        } else {
+          add('backups.manifest', 'backups', 'failure', 'high',
+            'Newest backup validation could not be completed.',
+            { reasonCode: code });
+          notTested('backups.integrity', 'Snapshot integrity check did not complete.');
+        }
+      }
+    };
+
+    if (typeof listBackups !== 'function') {
       add('backups.availability', 'backups', 'not_tested', 'info',
         'Backup diagnostics are not available.');
+      notTested('backups.manifest', 'Backup validation is not available.');
+      notTested('backups.integrity', 'Backup validation is not available.');
+    } else {
+      let backups = null;
+      let listed = false;
+      try {
+        backups = listBackups();
+        listed = Array.isArray(backups);
+      } catch { /* reported below */ }
+      if (!listed) {
+        add('backups.availability', 'backups', 'not_tested', 'info',
+          'Backup availability could not be checked.');
+        notTested('backups.manifest', 'Backup validation could not run: availability could not be checked.');
+        notTested('backups.integrity', 'Backup validation could not run: availability could not be checked.');
+      } else if (backups.length === 0) {
+        add('backups.availability', 'backups', 'warning', 'medium',
+          'No backup snapshots are currently available.');
+        notTested('backups.manifest', 'Backup validation could not run because no snapshots are available.');
+        notTested('backups.integrity', 'Backup validation could not run because no snapshots are available.');
+      } else {
+        const newest = backups
+          .map((backup) => ({ backup, ts: Date.parse(backup && backup.createdAt) }))
+          .filter((entry) => Number.isFinite(entry.ts))
+          .sort((a, b) => b.ts - a.ts)[0];
+        if (!newest) {
+          add('backups.freshness', 'backups', 'not_tested', 'info',
+            'Backup timestamps could not be interpreted.');
+          notTested('backups.manifest', 'Backup validation could not run because the newest snapshot could not be identified.');
+          notTested('backups.integrity', 'Backup validation could not run because the newest snapshot could not be identified.');
+        } else {
+          const ageMs = Math.max(0, now() - newest.ts);
+          const old = ageMs > BACKUP_WARNING_AGE_MS;
+          add('backups.freshness', 'backups', old ? 'warning' : 'pass',
+            old ? 'medium' : 'info',
+            old ? 'The newest backup is more than seven days old.' : 'A recent backup snapshot is available.',
+            { count: backups.length, ageHours: Math.floor(ageMs / 3_600_000) });
+          validateNewestBackup(newest.backup);
+        }
+      }
     }
+    // Never claim restoreability: no destructive or isolated restore runs in
+    // production diagnostics, so this finding is always 'not tested'.
+    add('backups.restore', 'backups', 'not_tested', 'info',
+      'Restore validation has not been performed — no isolated restore test ran; restoreability is not claimed.');
 
     const counts = { pass: 0, warning: 0, failure: 0, not_tested: 0 };
     for (const finding of findings) counts[finding.status] += 1;
