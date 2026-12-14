@@ -37,6 +37,8 @@ const { createAssistantProviders } = require('./assistantProviders');
 const { createAssistantTools } = require('./assistantTools');
 const { createAssistantProposals } = require('./assistantProposals');
 const { createAssistantApprovals } = require('./assistantApprovals');
+const { createAssistantRateLimit } = require('./assistantRateLimit');
+const { createAssistantFeedback } = require('./assistantFeedback');
 const assistantCapacity = require('./assistantCapacity');
 const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
@@ -339,6 +341,9 @@ async function main() {
   const assistant = { providers: assistantProviders, tools: assistantTools, proposals: assistantProposals, capacity: assistantCapacity };
   const assistantApprovals = createAssistantApprovals({ db });
   assistant.approvals = assistantApprovals;
+  // Issue #52 groundwork: API-level ask rate limit and suggestion feedback.
+  assistant.rateLimit = createAssistantRateLimit({});
+  assistant.feedback = createAssistantFeedback({ db });
 
   const api = createApiRouter({
     version: VERSION,

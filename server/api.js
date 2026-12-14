@@ -10,6 +10,7 @@
 // Origin check on every state-changing request. All request bodies are bounded.
 
 const fs = require('node:fs');
+const { redactObservation } = require('./assistantRedaction');
 
 const MAX_JSON_BODY_BYTES = 4096;
 const SESSION_COOKIE = 'nodedeck_session';
@@ -317,7 +318,30 @@ function createApiRouter(deps) {
         }
         return true;
       }
-
+      // --- Issue #52: copyable/exportable self-test report, always redacted ---
+      // The export is shareable by design, so it always passes through the
+      // central redaction layer with 'remote' scope regardless of provider.
+      if (parsed.pathname === '/api/v1/selftest/export') {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Self-test export supports GET only' });
+          return true;
+        }
+        if (!ROLES.OPERATOR.includes(account.role)) {
+          sendJson(res, 403, { error: 'Operator or admin role required for self-test export' });
+          return true;
+        }
+        if (!deps.selftest) {
+          sendJson(res, 503, { error: 'Self-test is not available' });
+         return true;
+        }
+        try {
+          const report = deps.selftest.run();
+          sendJson(res, 200, redactObservation(report, 'remote'));
+        } catch {
+          sendJson(res, 503, { error: 'Self-test export could not be completed' });
+        }
+        return true;
+      }
       // --- Backup operations (issue #17), now role-gated ---
       if (parsed.pathname === '/api/v1/backups') {
         if (!ROLES.OPERATOR.includes(account.role)) {
@@ -548,7 +572,7 @@ function createApiRouter(deps) {
         sendJson(res, 404, { error: 'Assistant endpoints are not wired' });
         return;
       }
-      const { providers, tools, proposals, capacity, approvals } = deps.assistant;
+      const { providers, tools, proposals, capacity, approvals, rateLimit, feedback } = deps.assistant;
 
       if (sub === 'status' && readOnly) {
         const status = providers.status();
@@ -582,6 +606,13 @@ function createApiRouter(deps) {
 
       if (sub === 'ask' && !readOnly) {
         if (!allowOperator()) return;
+        if (rateLimit) {
+          const rl = rateLimit.consume(account.username);
+          if (!rl.allowed) {
+            sendJson(res, 429, { error: 'RATE_LIMITED', retryAfterMs: rl.retryAfterMs });
+            return;
+          }
+        }
         const body = await readJsonBody(req, 4096);
         const message = typeof body.message === 'string' ? body.message.trim() : '';
         if (!message) {
@@ -734,7 +765,44 @@ function createApiRouter(deps) {
         sendJson(res, 404, { error: 'Unknown assistant selftest approval action' });
         return;
       }
+      // --- Issue #52: report incorrect/misleading assistant suggestions ---
+      if (sub === 'feedback') {
+        if (!feedback) {
+          sendJson(res, 503, { error: 'Feedback is not wired' });
+          return;
+        }
+        if (req.method === 'POST' && !readOnly) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, 4096);
+          try {
+            const result = feedback.record({
+              actor: account.username,
+              verdict: body.verdict,
+              message: body.message,
+              context: body.context
+            });
+            audit('assistant.feedback.recorded', result.id, { verdict: result.verdict });
+            sendJson(res, 200, result);
+          } catch (error) {
+            sendJson(res, error && error.status ? error.status : 500, {
+              error: error && error.code ? error.code : 'FEEDBACK_ERROR',
+              message: error && error.message ? error.message : 'Feedback failed.'
+            });
+          }
+          return;
+        }
+        if (req.method === 'GET' && readOnly) {
+          if (!allowAdmin()) return;
+          const limitRaw = parsed.searchParams.get('limit');
+          const limit = limitRaw !== null && limitRaw !== '' ? Number(limitRaw) : undefined;
+          sendJson(res, 200, { entries: feedback.list({ limit }) });
+          return;
+        }
+        sendJson(res, 405, { error: 'Feedback supports GET and POST only' });
+        return;
+      }
 
+      sendJson(res, 404, { error: 'Unknown assistant endpoint' });
       sendJson(res, 404, { error: 'Unknown assistant endpoint' });
       return;
     }
