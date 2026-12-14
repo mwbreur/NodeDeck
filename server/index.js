@@ -36,6 +36,7 @@ const { createIncidents } = require('./incidents');
 const { createAssistantProviders } = require('./assistantProviders');
 const { createAssistantTools } = require('./assistantTools');
 const { createAssistantProposals } = require('./assistantProposals');
+const { createAssistantApprovals } = require('./assistantApprovals');
 const assistantCapacity = require('./assistantCapacity');
 const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
@@ -336,6 +337,8 @@ async function main() {
     audit: auditInstance
   });
   const assistant = { providers: assistantProviders, tools: assistantTools, proposals: assistantProposals, capacity: assistantCapacity };
+  const assistantApprovals = createAssistantApprovals({ db });
+  assistant.approvals = assistantApprovals;
 
   const api = createApiRouter({
     version: VERSION,

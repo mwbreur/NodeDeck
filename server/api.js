@@ -548,7 +548,7 @@ function createApiRouter(deps) {
         sendJson(res, 404, { error: 'Assistant endpoints are not wired' });
         return;
       }
-      const { providers, tools, proposals, capacity } = deps.assistant;
+      const { providers, tools, proposals, capacity, approvals } = deps.assistant;
 
       if (sub === 'status' && readOnly) {
         const status = providers.status();
@@ -586,12 +586,12 @@ function createApiRouter(deps) {
           return;
         }
         try {
-          const agent = providers.buildAgent(tools);
+          const agent = providers.buildAgent(tools, { approvals });
           if (!agent) {
             sendJson(res, 409, { error: 'ASSISTANT_DISABLED', message: 'The assistant is disabled; configure a provider first.' });
             return;
           }
-          const answer = await agent.ask({ message, userRole: account.role });
+          const answer = await agent.ask({ message, userRole: account.role, actor: account.username });
           audit('assistant.ask', null, { mode: providers.getSettings().mode, toolCallsUsed: answer.toolCallsUsed });
           sendJson(res, 200, answer);
         } catch (error) {
@@ -673,6 +673,62 @@ function createApiRouter(deps) {
           return;
         }
         sendJson(res, 404, { error: 'Unknown assistant proposals action' });
+        return;
+      }
+
+      // --- Issue #64: server-verified approval flow for privileged tools ---
+      // Approvals are minted server-side and stored in `meta`; the agent never
+      // takes an approval flag from model arguments. Admin approves, operator
+      // reads status, admin can revoke (kill switch).
+      if (sub === 'selftest') {
+        if (!approvals) {
+          sendJson(res, 503, { error: 'Approvals are not wired' });
+          return;
+        }
+        const action = segments[5];
+        if (action === 'approve' && !readOnly) {
+          if (!allowAdmin()) return;
+          const body = await readJsonBody(req, 4096);
+          const target = typeof body.action === 'string' && body.action.trim() !== ''
+            ? body.action.trim() : 'run_selftest';
+          try {
+            const result = approvals.approve({ action: target, actor: account.username, role: account.role });
+            audit('assistant.selftest.approved', target, { actor: account.username, role: account.role });
+            sendJson(res, 200, { action: result.action, expiresAt: result.expiresAt });
+          } catch (error) {
+            sendJson(res, error && error.status ? error.status : 500, {
+              error: error && error.code ? error.code : 'APPROVAL_ERROR',
+              message: error && error.message ? error.message : 'Approval failed.'
+            });
+          }
+          return;
+        }
+        if (action === 'revoke' && !readOnly) {
+          if (!allowAdmin()) return;
+          const body = await readJsonBody(req, 4096);
+          const target = typeof body.action === 'string' && body.action.trim() !== ''
+            ? body.action.trim() : 'run_selftest';
+          try {
+            const result = approvals.revoke({ action: target });
+            audit('assistant.selftest.revoked', target, { actor: account.username });
+            sendJson(res, 200, result);
+          } catch (error) {
+            sendJson(res, error && error.status ? error.status : 500, {
+              error: error && error.code ? error.code : 'APPROVAL_ERROR',
+              message: error && error.message ? error.message : 'Revocation failed.'
+            });
+          }
+          return;
+        }
+        if ((action === 'status' || action === null) && readOnly) {
+          if (!allowOperator()) return;
+          const queryAction = parsed.searchParams.get('action');
+          const target = typeof queryAction === 'string' && queryAction.trim() !== ''
+            ? queryAction.trim() : 'run_selftest';
+          sendJson(res, 200, approvals.status(target));
+          return;
+        }
+        sendJson(res, 404, { error: 'Unknown assistant selftest approval action' });
         return;
       }
 
