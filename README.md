@@ -35,6 +35,10 @@ browser-only portal (no server, no accounts). See "Static mode" below.
   displays.
 - **Dashboard UI** — service cards with live status, network topology diagram,
   command palette, GitHub project cards and download links.
+- **AI assistant** — an assistant panel (Admin → Assistant) with read-only
+  tools, a proposal/approval workflow for changes, rate limiting and redacted
+  feedback; it runs against an external OpenAI-compatible endpoint or a fully
+  local model. See "AI assistant & local LLM" below.
 
 ## Quick start
 
@@ -57,6 +61,28 @@ Full configuration reference, role matrix, secret-key handling, backup/restore
 walkthrough, upgrade and recovery procedures:
 [docs/DOCKER_SETUP.md](docs/DOCKER_SETUP.md).
 
+## AI assistant & local LLM (optional)
+
+The dashboard ships an AI assistant panel (**Admin → Assistant**). It offers
+read-only tools, a proposal/approval workflow for any change, rate limiting and
+redacted feedback. A provider can be an external OpenAI-compatible endpoint (any
+base URL + API key) or a fully local model.
+
+**One-click local LLM — no cloud, no API key:**
+
+```bash
+scripts/setup-integrated-llm.sh
+```
+
+The script downloads a local GGUF (Qwen3-4B, Q4_K_M), starts a llama.cpp server
+inside the NodeDeck Docker network (`docker compose --profile llm up -d`,
+loopback-only), waits for it to become healthy, and prints the assistant panel
+values. NodeDeck then reaches the model at `http://127.0.0.1:8081/v1` with no
+API key — nothing leaves the machine.
+
+Controls: `--no-start` (download only) and `--down` (stop the llm profile).
+Env overrides: `LLM_REPO`, `LLM_FILE`, `LLM_PORT`, `LLM_CTX`, `LLM_IMAGE`.
+
 ## Static mode (legacy, browser-only)
 
 The original static portal still ships in the repo and works without any
@@ -69,7 +95,7 @@ mode; the Docker platform above is the recommended deployment.
 ## Layout
 
 ```
-index.html, app.js, style.css   dashboard UI (served by the container; also usable statically)
+index.html, app.js, assistant-panel.js, style.css   dashboard UI (served by the container; also usable statically)
 server/                         Node API server: auth, roles, probes, vault, audit, backups, discovery, rules
 scripts/                        backup/restore CLI tools and static doc checks
 config/                         services.example.json template
