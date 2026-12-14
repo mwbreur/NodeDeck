@@ -20,14 +20,15 @@
     if (!status || typeof status !== 'object') return 'Assistant status unavailable.';
     var mode = status.mode || 'unknown';
     var parts = ['mode=' + mode];
-    if (status.provider) parts.push('provider=' + status.provider);
     if (status.model) parts.push('model=' + status.model);
     if (status.enabled) parts.push('enabled');
     else parts.push('disabled');
-    if (status.diagnosticsEnabled) parts.push('diagnostics allowed');
     if (status.scope) parts.push('scope=' + status.scope);
-    var disc = status.disclosure || {};
-    if (disc.remote) parts.push(disc.accepted ? 'remote disclosure accepted' : 'remote disclosure REQUIRED');
+    // Server status() shape: { enabled, mode, model, baseUrl, apiKeyConfigured,
+    // scope, remoteDisclosureAccepted } — no provider/diagnosticsEnabled/disclosure.
+    if (status.scope === 'remote') {
+      parts.push(status.remoteDisclosureAccepted ? 'remote disclosure accepted' : 'remote disclosure REQUIRED');
+    }
     return parts.join(' · ');
   }
 
@@ -152,7 +153,9 @@
     /* --- settings --- */
     var settingsForm = make('div', { 'class': 'rule-form' });
     var mode = make('select', { id: 'assistant-mode' });
-    [['disabled', 'Disabled'], ['ollama', 'Built-in Ollama (local)'], ['openai', 'OpenAI-compatible (external / online LLM)']].forEach(function (pair) {
+    [['disabled', 'Disabled'], ['ollama', 'Built-in Ollama (local)'],
+      ['integrated', 'Integrated LLM (NodeDeck-managed llama-server)'],
+      ['openai', 'OpenAI-compatible (external / online LLM)']].forEach(function (pair) {
       mode.appendChild(make('option', { value: pair[0] }, pair[1]));
     });
     var baseUrl = make('input', { id: 'assistant-baseurl', type: 'text', placeholder: 'http://127.0.0.1:11434', maxlength: 256 });
@@ -167,6 +170,20 @@
     panel.appendChild(settingsForm);
     panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-settings-status', role: 'status' }, ''));
     panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-status', role: 'status' }, 'Loading status…'));
+
+    // Integrated mode: the managed llama-server listens on loopback with an
+    // OpenAI-compatible /v1 surface; auto-fill the defaults and warn that CPU
+    // inference on this hardware class is slow (bench-verified numbers).
+    var INTEGRATED_BASE_URL = 'http://127.0.0.1:8081/v1';
+    var INTEGRATED_MODEL = 'qwen3-4b';
+    mode.addEventListener('change', function () {
+      if (mode.value !== 'integrated') return;
+      if (!baseUrl.value.trim()) baseUrl.value = INTEGRATED_BASE_URL;
+      if (!model.value.trim()) model.value = INTEGRATED_MODEL;
+      setStatus(document.getElementById('assistant-settings-status'),
+        'Integrated LLM: local llama-server on loopback (no API key). CPU inference — '
+        + 'expect roughly 10-60 s per answer on this hardware class; keep tool calls low.');
+    });
 
     /* --- chat --- */
     var chat = make('div', { 'class': 'rule-form' });

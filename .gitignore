@@ -8,3 +8,6 @@ node_modules/
 
 # local integration agent credentials (issue #7)
 agent/config.json
+
+# downloaded LLM weights (integrated LLM profile, issue #52)
+models/

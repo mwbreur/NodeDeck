@@ -49,7 +49,13 @@ const MODEL_CATALOG = Object.freeze([
   { name: 'qwen3:8b', paramsB: 8, weightBytes: Math.round(5.2 * GB), kvBytesPerK: 0.15 * GB, discipline: 'high' },
   { name: 'gemma3:12b', paramsB: 12, weightBytes: Math.round(8.1 * GB), kvBytesPerK: 0.17 * GB, discipline: 'medium' },
   { name: 'qwen3:14b', paramsB: 14, weightBytes: Math.round(9.0 * GB), kvBytesPerK: 0.19 * GB, discipline: 'high' },
-  { name: 'phi4:14b', paramsB: 14, weightBytes: Math.round(9.1 * GB), kvBytesPerK: 0.18 * GB, discipline: 'medium' }
+  { name: 'phi4:14b', paramsB: 14, weightBytes: Math.round(9.1 * GB), kvBytesPerK: 0.18 * GB, discipline: 'medium' },
+  // MoE entry: sized by ACTIVE params (2.5B drive speed and score); the 15B total
+  // params give the quality. weightBytes/kvBytesPerK measured live on .15
+  // (llama-server CPU, 4K ctx): 7806 MiB resident tensors + 112 MiB KV buffer.
+  // discipline 'low' from the 2026-12-14 bench: thinking-mode output broke the
+  // tool protocol and probe latency (42-47 s) exceeds the 30 s provider timeout.
+  { name: 'minicpm5-15b-a2.5b', paramsB: 2.5, weightBytes: Math.round(7.6 * GB), kvBytesPerK: 0.03 * GB, discipline: 'low', moe: true }
 ]);
 
 function modelTotalBytes(entry, contextTokens) {

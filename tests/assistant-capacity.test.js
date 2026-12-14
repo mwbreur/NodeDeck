@@ -222,7 +222,17 @@ describe('model assignment', () => {
     expect(capacity.assignModel(makeProfile({
       gpu: { vendor: 'nvidia', name: 'RTX 4080', source: 'nvidia-smi', totalBytes: 12 * GB, usedBytes: 0, freeBytes: 12 * GB }
     })).tier).toBe('gpu-12gb-class');
-    expect(capacity.assignModel(makeProfile({ memoryBudgetBytes: 16 * GB })).tier).toBe('cpu-comfortable');
+   expect(capacity.assignModel(makeProfile({ memoryBudgetBytes: 16 * GB })).tier).toBe('cpu-comfortable');
+ });
+  it('catalogs the MiniCPM5 MoE entry sized by active params', () => {
+    const entry = MODEL_CATALOG.find((item) => item.name === 'minicpm5-15b-a2.5b');
+    expect(entry).toBeDefined();
+    expect(entry.moe).toBe(true);
+    expect(entry.paramsB).toBe(2.5);
+    expect(entry.discipline).toBe('low');
+    expect(modelTotalBytes(entry, 4096)).toBe(
+      Math.round(7.6 * GB) + Math.round(0.03 * GB * (4096 / 1000)) + 0.5 * GB
+    );
   });
 });
 

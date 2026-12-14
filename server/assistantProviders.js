@@ -2,10 +2,13 @@
 
 // Issue #52: LLM provider adapters and the assistant settings store.
 //
-// Three modes:
+// Four modes:
 //  - disabled (default): no provider, no outbound calls, assistant endpoints
 //    report "not configured" instead of failing silently.
 //  - ollama: local model served by Ollama (POST {baseUrl}/api/chat).
+//  - integrated: the NodeDeck-managed llama-server on loopback (POST
+//    {baseUrl}/chat/completions, baseUrl includes /v1). Keyless, scope local,
+//    baseUrl must be loopback — an integrated provider can never become remote.
 //  - openai: any OpenAI-compatible endpoint (POST {baseUrl}/chat/completions,
 //    baseUrl expected to include the version prefix, e.g. .../v1). The API key
 //    lives in the encrypted credential vault under a fixed entry name and is
@@ -18,7 +21,7 @@
 
 const { createAssistantAgent } = require('./assistantAgent');
 
-const MODES = Object.freeze(['disabled', 'ollama', 'openai']);
+const MODES = Object.freeze(['disabled', 'ollama', 'integrated', 'openai']);
 const META_MODE_KEY = 'assistant_mode';
 const META_BASE_URL_KEY = 'assistant_base_url';
 const META_MODEL_KEY = 'assistant_model';
@@ -86,6 +89,21 @@ function normalizeBaseUrl(raw) {
   }
   // Trailing slashes are normalized away so endpoint joins stay deterministic.
   return parsed.toString().replace(/\/+$/, '');
+}
+
+// Integrated mode invariant: the managed llama-server only ever listens on
+// loopback, so an "integrated" baseUrl pointing anywhere else is a
+// misconfiguration (or an attempt to smuggle remote traffic past the local
+// scope). Checked at provider build time, not just at settings time.
+const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', 'localhost', '[::1]']);
+
+function isLoopbackBaseUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    return LOOPBACK_HOSTS.includes(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function normalizeModel(raw) {
@@ -321,6 +339,60 @@ function createAssistantProviders(options = {}) {
     };
   }
 
+  // Qwen3 hybrid models think by default. Measured on .15 (llama-server CPU,
+  // 4K ctx, real agent prompt + real parser): default thinking exceeded the
+  // 30 s provider timeout (35.7 s per answer) while appending the /no_think
+  // soft switch kept answers at 2.6-6.6 s with clean ```nodedeck-tool fences
+  // (2/2 tool match). The switch is a no-op for chat templates that do not
+  // define it, so appending it to the last user turn is safe for any managed
+  // local model. Integrated mode is loopback-only, so this never changes what
+  // leaves the machine.
+  function applyNoThink(model, messages) {
+    if (!/qwen3/i.test(String(model))) return messages;
+    const out = Array.isArray(messages) ? messages.slice() : [];
+    for (let i = out.length - 1; i >= 0; i--) {
+      const msg = out[i];
+      if (msg && msg.role === 'user' && typeof msg.content === 'string') {
+        out[i] = { ...msg, content: msg.content + ' /no_think' };
+        break;
+      }
+    }
+    return out;
+  }
+
+  // Integrated: the NodeDeck-managed local llama-server. No API key, no
+  // outbound traffic; loopback-only by invariant (see LOOPBACK_HOSTS).
+  function integratedProvider(settings) {
+    if (!isLoopbackBaseUrl(settings.baseUrl)) {
+      throw new AssistantProviderError('INVALID_URL',
+        'Integrated mode requires a loopback baseUrl (127.0.0.1, localhost or [::1]).', 400);
+    }
+    return {
+      scope: 'local',
+      async complete(messages, options = {}) {
+        const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: settings.model, messages: applyNoThink(settings.model, messages) })
+        }, timeoutMs, options.signal);
+        if (!res.ok) {
+          throw new AssistantProviderError('PROVIDER_ERROR',
+            `Integrated LLM endpoint responded with status ${res.status}.`, 502);
+        }
+        const payload = await readBoundedJson(res);
+        const choice = Array.isArray(payload.choices) ? payload.choices[0] : null;
+        const content = choice && choice.message && typeof choice.message.content === 'string'
+          ? choice.message.content
+          : null;
+        if (content === null) {
+          throw new AssistantProviderError('PROVIDER_ERROR',
+            'Integrated LLM response is missing choices[0].message.content.', 502);
+        }
+        return content;
+      }
+    };
+  }
+
   // Issue #63: whether the operator accepted the remote-data disclosure.
   function disclosureAccepted() {
     return getMeta(db, META_DISCLOSURE_KEY) !== null;
@@ -330,6 +402,7 @@ function createAssistantProviders(options = {}) {
     const settings = getSettings();
     requireConfigured(settings);
     if (settings.mode === 'ollama') return ollamaProvider(settings);
+    if (settings.mode === 'integrated') return integratedProvider(settings);
     return openaiProvider(settings);
   }
 
@@ -361,7 +434,8 @@ function createAssistantProviders(options = {}) {
     const remote = settings.mode === 'openai';
     return {
       remote,
-      scope: remote ? 'remote' : settings.mode === 'ollama' ? 'local' : null,
+      scope: remote ? 'remote'
+        : (settings.mode === 'ollama' || settings.mode === 'integrated') ? 'local' : null,
       accepted: disclosureAccepted(),
       categories: REMOTE_DISCLOSURE_CATEGORIES
     };
@@ -375,7 +449,8 @@ function createAssistantProviders(options = {}) {
       model: settings.model,
       baseUrl: settings.baseUrl,
       apiKeyConfigured: settings.apiKeyConfigured,
-      scope: settings.mode === 'openai' ? 'remote' : settings.mode === 'ollama' ? 'local' : null,
+      scope: settings.mode === 'openai' ? 'remote'
+        : (settings.mode === 'ollama' || settings.mode === 'integrated') ? 'local' : null,
       remoteDisclosureAccepted: disclosureAccepted()
     };
   }

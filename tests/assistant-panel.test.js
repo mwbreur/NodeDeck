@@ -12,11 +12,13 @@ import '../assistant-panel.js';
 const AP = globalThis.NodeDeckAssistantPanel;
 
 describe('statusLine', () => {
-  it('summarizes mode/provider/model/enabled state', () => {
-    const line = AP.statusLine({ mode: 'ollama', provider: 'ollama', model: 'llama3.2', enabled: true, diagnosticsEnabled: true });
+  it('summarizes mode/model/enabled/scope state', () => {
+    const line = AP.statusLine({ mode: 'ollama', model: 'llama3.2', enabled: true, scope: 'local' });
     expect(line).toContain('mode=ollama');
+    expect(line).toContain('model=llama3.2');
     expect(line).toContain('enabled');
-    expect(line).toContain('diagnostics allowed');
+    expect(line).toContain('scope=local');
+    expect(line).not.toContain('provider=');
   });
   it('marks disabled assistants as disabled', () => {
     expect(AP.statusLine({ mode: 'disabled', enabled: false })).toContain('disabled');
@@ -24,13 +26,22 @@ describe('statusLine', () => {
   it('handles missing status gracefully', () => {
     expect(AP.statusLine(null)).toBe('Assistant status unavailable.');
   });
-  it('surfaces remote scope and disclosure state (#63)', () => {
-    const remote = { mode: 'openai', enabled: true, scope: 'remote', disclosure: { remote: true, accepted: false } };
+  it('surfaces remote scope and disclosure acceptance (#63)', () => {
+    const remote = { mode: 'openai', enabled: true, scope: 'remote', remoteDisclosureAccepted: false };
     expect(AP.statusLine(remote)).toContain('scope=remote');
     expect(AP.statusLine(remote)).toContain('remote disclosure REQUIRED');
-    const accepted = { mode: 'openai', enabled: true, scope: 'remote', disclosure: { remote: true, accepted: true } };
+    const accepted = { mode: 'openai', enabled: true, scope: 'remote', remoteDisclosureAccepted: true };
     expect(AP.statusLine(accepted)).toContain('remote disclosure accepted');
-    expect(AP.statusLine({ mode: 'ollama', enabled: true, scope: 'local', disclosure: { remote: false } })).toContain('scope=local');
+    const local = { mode: 'ollama', enabled: true, scope: 'local' };
+    expect(AP.statusLine(local)).toContain('scope=local');
+    expect(AP.statusLine(local)).not.toContain('disclosure');
+  });
+  it('renders integrated local mode without a disclosure demand', () => {
+    const line = AP.statusLine({ mode: 'integrated', model: 'qwen3-4b', enabled: true, scope: 'local' });
+    expect(line).toContain('mode=integrated');
+    expect(line).toContain('model=qwen3-4b');
+    expect(line).toContain('scope=local');
+    expect(line).not.toContain('disclosure');
   });
 });
 

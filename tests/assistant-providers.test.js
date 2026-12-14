@@ -59,12 +59,12 @@ describe('assistant providers', () => {
   it('defaults to disabled with no provider configured', () => {
     const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
     expect(env.providers.getSettings()).toEqual({
-      mode: 'disabled', baseUrl: '', model: '', apiKeyConfigured: false
-    });
-    expect(env.providers.status().enabled).toBe(false);
-    expect(env.providers.buildAgent(STUB_TOOLS)).toBeNull();
-    expect(MODES).toEqual(['disabled', 'ollama', 'openai']);
-  });
+     mode: 'disabled', baseUrl: '', model: '', apiKeyConfigured: false
+   });
+   expect(env.providers.status().enabled).toBe(false);
+   expect(env.providers.buildAgent(STUB_TOOLS)).toBeNull();
+    expect(MODES).toEqual(['disabled', 'ollama', 'integrated', 'openai']);
+ });
 
   it('rejects invalid modes, urls and models', () => {
     const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
@@ -99,8 +99,54 @@ describe('assistant providers', () => {
     expect(fetch.calls[0].url).toBe('http://127.0.0.1:11434/api/chat');
     const body = JSON.parse(fetch.calls[0].init.body);
     expect(body.model).toBe('llama3');
-    expect(body.stream).toBe(false);
-    expect(Array.isArray(body.messages)).toBe(true);
+   expect(body.stream).toBe(false);
+   expect(Array.isArray(body.messages)).toBe(true);
+ });
+
+  it('integrated mode posts loopback /chat/completions with no API key', async () => {
+    const fetch = fakeFetch(() => jsonResponse({ choices: [{ message: { content: 'All probes healthy.' } }] }));
+    const env = withProviders(fetch.impl);
+    env.providers.setSettings({ mode: 'integrated', baseUrl: 'http://127.0.0.1:8081/v1', model: 'qwen3-4b' });
+    expect(env.providers.getSettings().apiKeyConfigured).toBe(false);
+    const agent = env.providers.buildAgent(STUB_TOOLS);
+    const result = await agent.ask({ message: 'Status?', userRole: 'viewer' });
+    expect(result.reply).toBe('All probes healthy.');
+    expect(fetch.calls[0].url).toBe('http://127.0.0.1:8081/v1/chat/completions');
+    expect(fetch.calls[0].init.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(fetch.calls[0].init.body).model).toBe('qwen3-4b');
+  });
+
+  it('integrated mode rejects a non-loopback baseUrl (local-only invariant)', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'integrated', baseUrl: 'https://evil.example/v1', model: 'm' });
+    expect(() => env.providers.buildProvider()).toThrow(/loopback baseUrl/);
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).toThrow(AssistantProviderError);
+  });
+
+  it('integrated is local scope and needs no remote disclosure', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({ choices: [{ message: { content: 'ok' } }] })).impl);
+    env.providers.setSettings({ mode: 'integrated', baseUrl: 'http://127.0.0.1:8081/v1', model: 'qwen3-4b' });
+    expect(env.providers.buildAgent(STUB_TOOLS)).not.toBeNull();
+    expect(env.providers.status().scope).toBe('local');
+    expect(env.providers.remoteDisclosure().remote).toBe(false);
+    expect(env.providers.remoteDisclosure().scope).toBe('local');
+  });
+
+  it('integrated appends /no_think for qwen3 models and leaves others untouched', async () => {
+    const fetch = fakeFetch(() => jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const env = withProviders(fetch.impl);
+    env.providers.setSettings({ mode: 'integrated', baseUrl: 'http://127.0.0.1:8081/v1', model: 'qwen3-4b' });
+    await env.providers.buildAgent(STUB_TOOLS).ask({ message: 'Status?', userRole: 'viewer' });
+    const qwenMessages = JSON.parse(fetch.calls[0].init.body).messages;
+    const lastUser = qwenMessages.filter((m) => m.role === 'user').pop();
+    expect(lastUser.content).toContain('/no_think');
+
+    fetch.calls.length = 0;
+    env.providers.setSettings({ mode: 'integrated', baseUrl: 'http://127.0.0.1:8081/v1', model: 'llama3.2' });
+    await env.providers.buildAgent(STUB_TOOLS).ask({ message: 'Status?', userRole: 'viewer' });
+    const llamaMessages = JSON.parse(fetch.calls[0].init.body).messages;
+    const llamaLastUser = llamaMessages.filter((m) => m.role === 'user').pop();
+    expect(llamaLastUser.content).not.toContain('/no_think');
   });
 
   it('openai mode holds the key in the vault and sends it only as an auth header', async () => {
