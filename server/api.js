@@ -24,7 +24,7 @@ const ROLES = {
 
 // Issue #19 API namespaces routed by routeIssue19 below; issue #35 adds the
 // incidents namespace (lifecycle ops, uptime report, export, retention prune).
-const MODULE_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules', 'incidents', 'metrics']);
+const MODULE_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules', 'incidents', 'metrics', 'assistant']);
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -541,6 +541,144 @@ function createApiRouter(deps) {
     const audit = (action, target, detail) => {
       deps.audit.record({ actor: account.username, action, target: target ?? null, detail: detail ?? null, ip });
     };
+
+    // --- Assistant (issue #52): status / settings / ask / capacity / proposals ---
+    if (namespace === 'assistant') {
+      if (!deps.assistant) {
+        sendJson(res, 404, { error: 'Assistant endpoints are not wired' });
+        return;
+      }
+      const { providers, tools, proposals, capacity } = deps.assistant;
+
+      if (sub === 'status' && readOnly) {
+        const status = providers.status();
+        sendJson(res, 200, {
+          enabled: status.enabled,
+          mode: status.mode,
+          model: status.model,
+          baseUrl: status.baseUrl,
+          apiKeyConfigured: status.apiKeyConfigured,
+          provider: status.mode === 'ollama' ? 'ollama' : status.mode === 'openai' ? 'openai-compatible' : null,
+          diagnosticsEnabled: true
+        });
+        return;
+      }
+
+      if (sub === 'settings') {
+        if (readOnly) {
+          sendJson(res, 200, providers.getSettings());
+          return;
+        }
+        if (!allowAdmin()) return;
+        const body = await readJsonBody(req, 8192);
+        const settings = providers.setSettings(body);
+        audit('assistant.settings.updated', null, { mode: settings.mode });
+        sendJson(res, 200, settings);
+        return;
+      }
+
+      if (sub === 'ask' && !readOnly) {
+        if (!allowOperator()) return;
+        const body = await readJsonBody(req, 4096);
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+        if (!message) {
+          sendJson(res, 400, { error: 'INVALID_INPUT', message: 'message must be a non-empty string.' });
+          return;
+        }
+        try {
+          const agent = providers.buildAgent(tools);
+          if (!agent) {
+            sendJson(res, 409, { error: 'ASSISTANT_DISABLED', message: 'The assistant is disabled; configure a provider first.' });
+            return;
+          }
+          const answer = await agent.ask({ message, userRole: account.role });
+          audit('assistant.ask', null, { mode: providers.getSettings().mode, toolCallsUsed: answer.toolCallsUsed });
+          sendJson(res, 200, answer);
+        } catch (error) {
+          sendJson(res, error && error.status ? error.status : 500, {
+            error: error && error.code ? error.code : 'ASSISTANT_ERROR',
+            message: error && error.message ? error.message : 'Assistant request failed.'
+          });
+        }
+        return;
+      }
+
+      if (sub === 'capacity' && readOnly) {
+        if (!allowOperator()) return;
+        const settings = providers.getSettings();
+        const profile = await capacity.profileSystemAsync();
+        const assignment = capacity.assignModel(profile);
+        let apiKey = null;
+        if (settings.apiKeyConfigured && deps.vault) {
+          try { apiKey = deps.vault.decrypt(providers.API_KEY_VAULT_NAME); } catch { apiKey = null; }
+        }
+        const report = capacity.buildReport({
+          profile,
+          assignment,
+          mode: settings.mode === 'openai' ? 'openai' : 'ollama',
+          ollama: settings.mode === 'ollama' ? await capacity.checkOllama(settings.baseUrl) : null,
+          openai: settings.mode === 'openai' ? await capacity.checkOpenAi(settings.baseUrl, apiKey) : null
+        });
+        sendJson(res, 200, report);
+        return;
+      }
+
+      if (sub === 'proposals') {
+        const action = segments[5];
+        if (action === 'preview' && !readOnly) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, 16384);
+          const cidr = typeof body.cidr === 'string' ? body.cidr : '';
+          const found = Array.isArray(body.found) ? body.found : [];
+          try {
+            const result = proposals.preview({ cidr, found });
+            audit('assistant.proposal.previewed', result.proposalHash, { cidr, proposed: result.diff.length });
+            sendJson(res, 200, result);
+          } catch (error) {
+            sendJson(res, error && error.status ? error.status : 500, {
+              error: error && error.code ? error.code : 'PROPOSAL_ERROR',
+              message: error && error.message ? error.message : 'Proposal preview failed.'
+            });
+          }
+          return;
+        }
+        if (action === 'approve' && !readOnly) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, 4096);
+          try {
+            const result = proposals.approve({ proposalHash: body.proposalHash, actor: account.username });
+            audit('assistant.proposal.approved', body.proposalHash, { actor: account.username });
+            sendJson(res, 200, { token: result.token, expiresAt: result.expiresAt });
+          } catch (error) {
+            sendJson(res, error && error.status ? error.status : 500, {
+              error: error && error.code ? error.code : 'PROPOSAL_ERROR',
+              message: error && error.message ? error.message : 'Proposal approve failed.'
+            });
+          }
+          return;
+        }
+        if (action === 'apply' && !readOnly) {
+          if (!allowOperator()) return;
+          const body = await readJsonBody(req, 4096);
+          try {
+            const result = await proposals.apply({ proposalHash: body.proposalHash, confirmToken: body.confirmToken, actor: account.username });
+            audit('assistant.proposal.applied', result.proposalHash, { added: result.applied });
+            sendJson(res, 200, result);
+          } catch (error) {
+            sendJson(res, error && error.status ? error.status : 500, {
+              error: error && error.code ? error.code : 'PROPOSAL_ERROR',
+              message: error && error.message ? error.message : 'Proposal apply failed.'
+            });
+          }
+          return;
+        }
+        sendJson(res, 404, { error: 'Unknown assistant proposals action' });
+        return;
+      }
+
+      sendJson(res, 404, { error: 'Unknown assistant endpoint' });
+      return;
+    }
 
     // --- Topology: nodes / edges / stats ---
     if (namespace === 'topology') {

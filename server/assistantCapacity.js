@@ -251,6 +251,59 @@ function createAssistantCapacity(options = {}) {
     }
   }
 
+  // Probe an OpenAI-compatible endpoint: GET {baseUrl}/models with the bearer
+  // key when present. A 401/403 is a typed auth_required verdict — the endpoint
+  // IS reachable, it just needs the key. Hosted models report sizeBytes 0: remote
+  // weights are not local, so sizing stays informational.
+  async function checkOpenAi(baseUrl, apiKey = null) {
+    if (!baseUrl || typeof baseUrl !== 'string') {
+      return { configured: false, reachable: false, models: [], error: null, status: null };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    const headers = {};
+    if (typeof apiKey === 'string' && apiKey.length > 0) {
+      headers.Authorization = 'Bearer ' + apiKey;
+    }
+    try {
+      const res = await fetchImpl(baseUrl.replace(/\/+$/, '') + '/models', {
+        method: 'GET',
+        headers,
+        signal: controller.signal
+      });
+      if (res.status === 401 || res.status === 403) {
+        return {
+          configured: true,
+          reachable: true,
+          models: [],
+          error: 'endpoint requires an API key (HTTP ' + res.status + ')',
+          status: 'auth_required'
+        };
+      }
+      if (!res.ok) {
+        return { configured: true, reachable: true, models: [], error: 'HTTP ' + res.status, status: 'provider_error' };
+      }
+      const text = await readBoundedText(res, MAX_TAGS_BYTES);
+      const payload = JSON.parse(text);
+      const models = Array.isArray(payload.data)
+        ? payload.data
+            .map((entry) => ({ name: typeof entry.id === 'string' ? entry.id : '', sizeBytes: 0 }))
+            .filter((entry) => entry.name.length > 0)
+        : [];
+      return { configured: true, reachable: true, models, error: null, status: 'ok' };
+    } catch (error) {
+      return {
+        configured: true,
+        reachable: false,
+        models: [],
+        error: error instanceof Error ? error.message : String(error),
+        status: 'unreachable'
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // Budgets the assignment can run against: free VRAM when a GPU is present,
   // plus the memory budget (RAM, capped by any container limit).
   function budgetsFor(profile) {
@@ -441,12 +494,15 @@ function createAssistantCapacity(options = {}) {
     const profile = options.profile;
     const assignment = options.assignment;
     const ollama = options.ollama || { configured: false, reachable: false, models: [], error: null };
+    const mode = options.mode === 'openai' ? 'openai' : 'ollama';
+    const openai = options.openai || { configured: false, reachable: false, models: [], error: null, status: null };
     const probes = Array.isArray(options.probes) ? options.probes : [];
     const catalog = options.catalog || MODEL_CATALOG;
     if (!profile || !assignment) {
       throw new Error('buildReport requires profile and assignment');
     }
     const budgets = budgetsFor(profile);
+    const notes = Array.isArray(assignment.notes) ? assignment.notes.slice() : [];
     const ceilingSteps = CONTEXT_STEPS.filter((step) => step <= (assignment.contextCeiling || 8192));
     const installedNames = new Set(ollama.reachable ? ollama.models.map((entry) => entry.name) : []);
 
@@ -493,7 +549,25 @@ function createAssistantCapacity(options = {}) {
         { evidence: profile.container.evidence });
     }
 
-    if (ollama.configured) {
+    if (mode === 'openai') {
+      if (!openai.configured) {
+        add('provider.endpoint', 'assistant', 'info', 'info',
+          'No OpenAI-compatible endpoint configured; hosted assistant mode is unavailable.', {});
+      } else if (openai.reachable && openai.status === 'auth_required') {
+        add('provider.auth', 'assistant', 'warning', 'high',
+          'Provider endpoint reachable but requires an API key — store it in the credential vault.',
+          { status: openai.status, error: openai.error });
+      } else if (openai.reachable) {
+        add('provider.reachability', 'assistant', 'pass', 'info',
+          'Provider endpoint reachable, ' + openai.models.length + ' models listed',
+          { models: openai.models.map((entry) => entry.name) });
+      } else {
+        add('provider.reachability', 'assistant', 'warning', 'high',
+          'Provider endpoint configured but not reachable: ' + (openai.error || 'unknown error'),
+          { error: openai.error });
+      }
+      notes.push('Hosted provider mode: inference runs on the provider hardware. The local tier and model sizing describe this NodeDeck host only and matter when you later switch to a local (Ollama) provider.');
+    } else if (ollama.configured) {
       if (ollama.reachable) {
         add('ollama.reachability', 'ollama', 'pass', 'info',
           'Ollama reachable at the configured endpoint, ' + ollama.models.length + ' models installed',
@@ -528,7 +602,17 @@ function createAssistantCapacity(options = {}) {
 
     const missing = [];
     const improvements = [];
-    if (!ollama.configured) {
+    if (mode === 'openai') {
+      if (!openai.configured) {
+        missing.push('No OpenAI-compatible endpoint configured — hosted mode needs a baseUrl.');
+        improvements.push('Configure mode=openai with a versioned baseUrl (e.g. https://api.openai.com/v1) and an API key in the credential vault.');
+      } else if (openai.status === 'auth_required') {
+        improvements.push('Store the provider API key in the credential vault (assistant-api-key).');
+      } else if (!openai.reachable) {
+        missing.push('The provider endpoint is not reachable — hosted mode cannot run.');
+        improvements.push('Check the provider baseUrl and network reachability.');
+      }
+    } else {
       missing.push('No Ollama endpoint configured — the built-in local mode needs a baseUrl.');
       improvements.push('Install Ollama (or configure a custom OpenAI-compatible endpoint) to enable local mode.');
     }
@@ -562,10 +646,11 @@ function createAssistantCapacity(options = {}) {
     }
 
     return {
+      mode,
       recommendation: assignment.recommended,
       tier: assignment.tier,
       maxToolCalls: assignment.maxToolCalls,
-      notes: assignment.notes,
+      notes,
       findings,
       options: modelOptions,
       missing,
@@ -577,6 +662,7 @@ function createAssistantCapacity(options = {}) {
     profileSystem,
     profileSystemAsync,
     checkOllama,
+    checkOpenAi,
     assignModel,
     probeModel,
     probeInstalledModels,

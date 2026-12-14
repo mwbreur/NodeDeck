@@ -1467,6 +1467,11 @@
         metricsPanel.hidden = which !== 'metrics';
         if (which === 'metrics') openAdminMetrics();
       }
+      var assistantPanel = document.getElementById('admin-panel-assistant');
+      if (assistantPanel) {
+        assistantPanel.hidden = which !== 'assistant';
+        if (which === 'assistant') openAdminAssistant();
+      }
     });
   });
   /* ---------- admin: interactive topology map (issue #34) ----------
@@ -1497,6 +1502,16 @@
     if (panel) window.NodeDeckMetricsPanel.open(panel);
   }
 
+  /* ---------- admin: AI assistant panel (issue #52) ----------
+     Pure helpers live in assistant-panel.js; this panel wires provider
+     settings, ask, capacity and the proposal workflow against the
+     /api/v1/assistant namespace. */
+  function openAdminAssistant() {
+    if (!window.NodeDeckAssistantPanel || !window.NodeDeckAssistantPanel.open) return;
+    var panel = document.getElementById('admin-panel-assistant');
+    if (panel) window.NodeDeckAssistantPanel.open(panel);
+  }
+
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
     window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
   }
@@ -1518,6 +1533,9 @@
   }
   if (window.NodeDeckMetricsPanel && window.NodeDeckMetricsPanel.buildSettings) {
     window.NodeDeckMetricsPanel.buildSettings(document.getElementById('admin-panel-metrics'));
+  }
+  if (window.NodeDeckAssistantPanel && window.NodeDeckAssistantPanel.buildSettings) {
+    window.NodeDeckAssistantPanel.buildSettings(document.getElementById('admin-panel-assistant'));
   }
   var adminAddForm = document.getElementById('admin-add-form');
   if (adminAddForm) {

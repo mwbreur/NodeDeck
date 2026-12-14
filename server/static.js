@@ -30,7 +30,7 @@ const PUBLIC_ROOT_FILES = new Set([
   // Dashboard modules loaded by index.html (admin panels + integrations).
   // Root-level only: the repository tree stays private either way.
   'theme.js', 'notify.js', 'boards.js', 'integrations.js',
-  'topology-map.js', 'rule-editor.js', 'rules-panel.js', 'metrics-panel.js'
+  'topology-map.js', 'rule-editor.js', 'rules-panel.js', 'metrics-panel.js', 'assistant-panel.js'
 ]);
 
 function isPublicAsset(relativePath) {

@@ -16,7 +16,7 @@ const { URL } = require('node:url');
 
 const { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS } = require('./db');
 const { createStore } = require('./store');
-const { seedConfig } = require('./services');
+const { seedConfig, validateServices } = require('./services');
 const { probe } = require('./probe');
 const { createScheduler } = require('./scheduler');
 const { createApiRouter } = require('./api');
@@ -33,6 +33,10 @@ const { createOutbox } = require('./outbox');
 const { createNotifier } = require('./notifier');
 const { createPostCyclePipeline } = require('./postCycle');
 const { createIncidents } = require('./incidents');
+const { createAssistantProviders } = require('./assistantProviders');
+const { createAssistantTools } = require('./assistantTools');
+const { createAssistantProposals } = require('./assistantProposals');
+const assistantCapacity = require('./assistantCapacity');
 const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
 const {
@@ -307,6 +311,32 @@ async function main() {
   // expired-session sweep below can purge orphaned/expired session rows.
   const authInstance = createAuth({ db, sessionTtlMs: SESSION_TTL_MS });
 
+  // Issue #52: assistant stack — providers (meta + vault), read-only tools,
+  // proposal workflow and the capacity module, wired as one `assistant` dep.
+  const assistantProviders = createAssistantProviders({ db, vault: vaultInstance });
+  const assistantTools = createAssistantTools({
+    getServices: () => store.listServices(),
+    getLatestSamples: () => store.latestSamples(),
+    getSchedulingMetrics: () => scheduler.metrics(),
+    getRecentIncidents: () => incidentsInstance.listIncidents({}),
+    getAgentStatus: () => ({ reachable: Boolean(scheduler.metrics().ready), version: VERSION }),
+    validateServiceConfig: (services) => {
+      try { validateServices(services); return []; } catch (error) { return [error.message]; }
+    },
+    runSelfTest: () => selftestInstance.run()
+  });
+  const assistantProposals = createAssistantProposals({
+    discovery,
+    validateServiceConfig: (entry) => validateServices([entry])[0],
+    persistServices: (entries) => {
+      const before = store.listServices();
+      store.replaceServices(validateServices(entries));
+      return before;
+    },
+    audit: auditInstance
+  });
+  const assistant = { providers: assistantProviders, tools: assistantTools, proposals: assistantProposals, capacity: assistantCapacity };
+
   const api = createApiRouter({
     version: VERSION,
     getServices: () => services,
@@ -327,6 +357,7 @@ async function main() {
     rules: ruleEngine,
     incidents: incidentsInstance,
     metrics: metricsInstance,
+    assistant,
     audit: auditInstance,
     outbox: outboxInstance,
     diagnostics: diagnosticsInstance,
