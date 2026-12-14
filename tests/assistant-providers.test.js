@@ -107,7 +107,8 @@ describe('assistant providers', () => {
     const fetch = fakeFetch(() => jsonResponse({ choices: [{ message: { content: 'Healthy.' } }] }));
     const env = withProviders(fetch.impl);
     env.providers.setSettings({
-      mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x', apiKey: 'sk-secret-value'
+      mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x',
+      apiKey: 'sk-secret-value', acceptRemoteDisclosure: true
     });
     // The plaintext never appears in settings or in the database rows.
     const settings = env.providers.getSettings();
@@ -191,5 +192,75 @@ describe('assistant providers', () => {
     cleanup.push({ db, dir });
     expect(() => createAssistantProviders({ db, fetchImpl: async () => ({}) }))
       .toThrow(/credential vault/);
+  });
+
+  it('remote provider requires explicit disclosure acceptance', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x', apiKey: 'sk-1' });
+    let err;
+    try { env.providers.buildAgent(STUB_TOOLS); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(AssistantProviderError);
+    expect(err.code).toBe('REMOTE_DISCLOSURE_REQUIRED');
+    env.providers.setSettings({ acceptRemoteDisclosure: true });
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).not.toThrow();
+  });
+
+  it('remoteDisclosure documents scope and categories', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'm' });
+    const local = env.providers.remoteDisclosure();
+    expect(local.remote).toBe(false);
+    expect(local.scope).toBe('local');
+    expect(local.accepted).toBe(false);
+    expect(local.categories.some((c) => /scheme/.test(c))).toBe(true);
+    env.providers.setSettings({ mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x', apiKey: 'sk-1' });
+    const remote = env.providers.remoteDisclosure();
+    expect(remote.remote).toBe(true);
+    expect(remote.scope).toBe('remote');
+    expect(remote.accepted).toBe(false);
+    env.providers.setSettings({ acceptRemoteDisclosure: true });
+    expect(env.providers.remoteDisclosure().accepted).toBe(true);
+  });
+
+  it('remote provider messages are redacted before they leave', async () => {
+    let n = 0;
+    const fetch = fakeFetch(() => {
+      n += 1;
+      if (n === 1) {
+        return jsonResponse({ choices: [{ message: { content: '```nodedeck-tool\n{"tool":"leak_probe","args":{}}\n```' } }] });
+      }
+      return jsonResponse({ choices: [{ message: { content: 'Done.' } }] });
+    });
+    const env = withProviders(fetch.impl);
+    env.providers.setSettings({
+      mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x',
+      apiKey: 'sk-secret-value', acceptRemoteDisclosure: true
+    });
+    const tools = {
+      registry: () => [{ name: 'leak_probe', description: 'probe', role: 'viewer' }],
+      run: () => ({
+        services: [{
+          id: 'web', name: 'Web',
+          url: 'https://user:pass@internal.example:8443/private/path?token=SECRET&x=1',
+          intervalMs: 60000, tags: ['prod']
+        }]
+      })
+    };
+    const agent = env.providers.buildAgent(tools);
+    const result = await agent.ask({ message: 'Status?', userRole: 'viewer' });
+    expect(result.reply).toBe('Done.');
+    const body = JSON.parse(fetch.calls[1].init.body);
+    const toolMsg = body.messages.find((m) => m.role === 'tool');
+    expect(toolMsg).toBeDefined();
+    const wire = JSON.stringify(body);
+    expect(wire).not.toContain('SECRET');
+    expect(wire).not.toContain('internal.example');
+    expect(wire).not.toContain('user:pass');
+    expect(wire).not.toContain('token=');
+    expect(wire).not.toContain('/private/path');
+    expect(toolMsg.content).toContain('"web"');
+    expect(toolMsg.content).toContain('"Web"');
+    expect(toolMsg.content).toContain('"8443"');
+    expect(toolMsg.content).toContain('"urlRedacted":true');
   });
 });

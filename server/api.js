@@ -559,6 +559,9 @@ function createApiRouter(deps) {
           baseUrl: status.baseUrl,
           apiKeyConfigured: status.apiKeyConfigured,
           provider: status.mode === 'ollama' ? 'ollama' : status.mode === 'openai' ? 'openai-compatible' : null,
+          scope: status.scope,
+          remoteDisclosureAccepted: status.remoteDisclosureAccepted,
+          disclosure: providers.remoteDisclosure(),
           diagnosticsEnabled: true
         });
         return;

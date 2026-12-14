@@ -24,6 +24,17 @@ const META_BASE_URL_KEY = 'assistant_base_url';
 const META_MODEL_KEY = 'assistant_model';
 const API_KEY_VAULT_NAME = 'assistant-api-key';
 const API_KEY_KIND = 'api_key';
+const META_DISCLOSURE_KEY = 'assistant_remote_disclosure';
+
+// Issue #63: categories of data that can leave the installation when a remote
+// provider is enabled. Shown to the operator before acceptance.
+const REMOTE_DISCLOSURE_CATEGORIES = Object.freeze([
+  'service id and name',
+  'URL scheme and port only — host, path, query, fragment and credentials are redacted',
+  'probe status and latency counters',
+  'incident summaries and scheduler counters',
+  'self-test findings (redacted)'
+]);
 
 const MAX_URL_LENGTH = 512;
 const MAX_MODEL_LENGTH = 128;
@@ -228,6 +239,11 @@ function createAssistantProviders(options = {}) {
         if (error.code !== 'NOT_FOUND') throw error;
       }
     }
+    // Issue #63: explicit acceptance of the remote-data disclosure, recorded so
+    // buildAgent refuses any remote request until it is set.
+    if (input.acceptRemoteDisclosure === true) {
+      setMeta(db, META_DISCLOSURE_KEY, new Date().toISOString());
+    }
     return getSettings();
   }
 
@@ -249,6 +265,7 @@ function createAssistantProviders(options = {}) {
   // Ollama: POST {baseUrl}/api/chat, non-streaming chat completion.
   function ollamaProvider(settings) {
     return {
+      scope: 'local',
       async complete(messages, options = {}) {
         const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/api/chat', {
           method: 'POST',
@@ -275,6 +292,7 @@ function createAssistantProviders(options = {}) {
   // OpenAI-compatible: POST {baseUrl}/chat/completions with the vault-held key.
   function openaiProvider(settings) {
     return {
+      scope: 'remote',
       async complete(messages, options = {}) {
         const apiKey = vault.decrypt(API_KEY_VAULT_NAME); // internal only, never routed
         const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/chat/completions', {
@@ -303,6 +321,11 @@ function createAssistantProviders(options = {}) {
     };
   }
 
+  // Issue #63: whether the operator accepted the remote-data disclosure.
+  function disclosureAccepted() {
+    return getMeta(db, META_DISCLOSURE_KEY) !== null;
+  }
+
   function buildProvider() {
     const settings = getSettings();
     requireConfigured(settings);
@@ -316,11 +339,32 @@ function createAssistantProviders(options = {}) {
   function buildAgent(tools, agentOptions = {}) {
     const settings = getSettings();
     if (settings.mode === 'disabled') return null;
+    const provider = buildProvider(); // validates config + API key first
+    // Issue #63: no remote request is sent until the operator has explicitly
+    // accepted the remote-data disclosure.
+    if (provider.scope === 'remote' && !disclosureAccepted()) {
+      throw new AssistantProviderError('REMOTE_DISCLOSURE_REQUIRED',
+        'A remote provider requires explicit disclosure acceptance before any request is sent.',
+        409);
+    }
     return createAssistantAgent({
-      providers: [buildProvider()],
+      providers: [provider],
+      providerScope: provider.scope,
       tools,
       ...agentOptions
     });
+  }
+
+  // Issue #63: describe the remote-disclosure posture for the operator/UI.
+  function remoteDisclosure() {
+    const settings = getSettings();
+    const remote = settings.mode === 'openai';
+    return {
+      remote,
+      scope: remote ? 'remote' : settings.mode === 'ollama' ? 'local' : null,
+      accepted: disclosureAccepted(),
+      categories: REMOTE_DISCLOSURE_CATEGORIES
+    };
   }
 
   function status() {
@@ -330,11 +374,13 @@ function createAssistantProviders(options = {}) {
       mode: settings.mode,
       model: settings.model,
       baseUrl: settings.baseUrl,
-      apiKeyConfigured: settings.apiKeyConfigured
+      apiKeyConfigured: settings.apiKeyConfigured,
+      scope: settings.mode === 'openai' ? 'remote' : settings.mode === 'ollama' ? 'local' : null,
+      remoteDisclosureAccepted: disclosureAccepted()
     };
   }
 
-  return { getSettings, setSettings, buildAgent, buildProvider, status, MODES, API_KEY_VAULT_NAME };
+  return { getSettings, setSettings, buildAgent, buildProvider, status, remoteDisclosure, MODES, API_KEY_VAULT_NAME };
 }
 
 module.exports = {

@@ -24,6 +24,14 @@ describe('statusLine', () => {
   it('handles missing status gracefully', () => {
     expect(AP.statusLine(null)).toBe('Assistant status unavailable.');
   });
+  it('surfaces remote scope and disclosure state (#63)', () => {
+    const remote = { mode: 'openai', enabled: true, scope: 'remote', disclosure: { remote: true, accepted: false } };
+    expect(AP.statusLine(remote)).toContain('scope=remote');
+    expect(AP.statusLine(remote)).toContain('remote disclosure REQUIRED');
+    const accepted = { mode: 'openai', enabled: true, scope: 'remote', disclosure: { remote: true, accepted: true } };
+    expect(AP.statusLine(accepted)).toContain('remote disclosure accepted');
+    expect(AP.statusLine({ mode: 'ollama', enabled: true, scope: 'local', disclosure: { remote: false } })).toContain('scope=local');
+  });
 });
 
 describe('formatReply', () => {

@@ -25,6 +25,9 @@
     if (status.enabled) parts.push('enabled');
     else parts.push('disabled');
     if (status.diagnosticsEnabled) parts.push('diagnostics allowed');
+    if (status.scope) parts.push('scope=' + status.scope);
+    var disc = status.disclosure || {};
+    if (disc.remote) parts.push(disc.accepted ? 'remote disclosure accepted' : 'remote disclosure REQUIRED');
     return parts.join(' · ');
   }
 
