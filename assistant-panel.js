@@ -150,7 +150,26 @@
       'and may PREPARE monitoring proposals — it can never change services, run actions or touch secrets. ' +
       'Every answer cites its sources.'));
 
+    function section(titleText) {
+      var sec = make('section', { 'class': 'assistant-section' });
+      sec.appendChild(make('h3', { 'class': 'assistant-section-title' }, titleText));
+      return sec;
+    }
+
+    /* --- ask (the primary action comes first) --- */
+    var ask = section('Ask');
+    var chat = make('div', { 'class': 'assistant-chat' });
+    var question = make('textarea', { id: 'assistant-message', 'class': 'assistant-question', rows: 6, maxlength: 2000, placeholder: 'Ask about node health, probes, backups…' });
+    var askBtn = make('button', { id: 'assistant-ask', type: 'button', 'class': 'admin-btn' }, 'Ask');
+    chat.appendChild(question);
+    chat.appendChild(askBtn);
+    ask.appendChild(chat);
+    ask.appendChild(make('div', { id: 'assistant-reply', 'class': 'assistant-reply', hidden: true }));
+    ask.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-meta', hidden: true }));
+    panel.appendChild(ask);
+
     /* --- settings --- */
+    var settings = section('Provider');
     var settingsForm = make('div', { 'class': 'rule-form' });
     var mode = make('select', { id: 'assistant-mode' });
     [['disabled', 'Disabled'], ['ollama', 'Built-in Ollama (local)'],
@@ -166,10 +185,13 @@
     settingsForm.appendChild(field('Model', model));
     settingsForm.appendChild(field('API key (external provider — stored encrypted in the vault)', apiKey));
     var saveBtn = make('button', { id: 'assistant-save', type: 'button', 'class': 'admin-btn' }, 'Save settings');
-    settingsForm.appendChild(saveBtn);
-    panel.appendChild(settingsForm);
-    panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-settings-status', role: 'status' }, ''));
-    panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-status', role: 'status' }, 'Loading status…'));
+    var saveRow = make('div', { 'class': 'rule-form-actions' });
+    saveRow.appendChild(saveBtn);
+    settingsForm.appendChild(saveRow);
+    settings.appendChild(settingsForm);
+    settings.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-settings-status', role: 'status' }, ''));
+    settings.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-status', role: 'status' }, 'Loading status…'));
+    panel.appendChild(settings);
 
     // Integrated mode: the managed llama-server listens on loopback with an
     // OpenAI-compatible /v1 surface; auto-fill the defaults and warn that CPU
@@ -185,17 +207,8 @@
         + 'expect roughly 10-60 s per answer on this hardware class; keep tool calls low.');
     });
 
-    /* --- chat --- */
-    var chat = make('div', { 'class': 'rule-form' });
-    var question = make('textarea', { id: 'assistant-message', rows: 3, maxlength: 2000, placeholder: 'Ask about node health, probes, backups…' });
-    var askBtn = make('button', { id: 'assistant-ask', type: 'button', 'class': 'admin-btn' }, 'Ask');
-    chat.appendChild(field('Question', question));
-    chat.appendChild(askBtn);
-    panel.appendChild(chat);
-    panel.appendChild(make('div', { id: 'assistant-reply', 'class': 'assistant-reply', hidden: true }));
-    panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-meta', hidden: true }));
-
     /* --- proposals --- */
+    var propsSec = section('Monitoring proposals');
     var props = make('div', { 'class': 'rule-form' });
     var cidr = make('input', { id: 'assistant-cidr', type: 'text', placeholder: '192.168.1.0/24 (must sit in the discovery allowlist)', maxlength: 64 });
     var previewBtn = make('button', { id: 'assistant-preview', type: 'button', 'class': 'admin-btn' }, 'Scan + preview proposals');
@@ -207,17 +220,18 @@
     propActions.appendChild(approveBtn);
     propActions.appendChild(applyBtn);
     props.appendChild(propActions);
-    panel.appendChild(props);
-    panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-proposal-status', role: 'status' }, ''));
-    panel.appendChild(make('div', { id: 'assistant-diff', 'class': 'assistant-diff' }));
+    propsSec.appendChild(props);
+    propsSec.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-proposal-status', role: 'status' }, ''));
+    propsSec.appendChild(make('div', { id: 'assistant-diff', 'class': 'assistant-diff' }));
+    panel.appendChild(propsSec);
 
     /* --- capacity --- */
-    var cap = make('div', { 'class': 'rule-form' });
+    var capSec = section('Capacity');
     var capBtn = make('button', { id: 'assistant-capacity-run', type: 'button', 'class': 'admin-btn ghost' }, 'Run capacity report');
-    cap.appendChild(capBtn);
-    panel.appendChild(cap);
-    panel.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-capacity-status', role: 'status' }, ''));
-    panel.appendChild(make('pre', { id: 'assistant-capacity', 'class': 'assistant-diff' }));
+    capSec.appendChild(capBtn);
+    capSec.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-capacity-status', role: 'status' }, ''));
+    capSec.appendChild(make('pre', { id: 'assistant-capacity', 'class': 'assistant-diff' }));
+    panel.appendChild(capSec);
 
     var lastPreview = null;
     var confirmToken = null;
