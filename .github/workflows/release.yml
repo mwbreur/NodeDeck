@@ -75,11 +75,10 @@ jobs:
       - name: Build scan image (amd64)
         run: docker build -t nodedeck:scan .
 
-      # NOTE: upstream's tag is v0.28.0 — the bare "0.28.0" ref never existed,
-      # so the previous tag-form reference was unresolvable. The SHA pin below
-      # is the commit behind v0.28.0 and repairs that latent breakage.
+      # Pinned to v0.36.0 (v0.28.0 broke when aquasecurity/setup-trivy@v0.2.1
+      # was removed upstream; v0.36.0 pins setup-trivy by commit SHA).
       - name: Trivy filesystem scan (dependencies)
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -90,7 +89,7 @@ jobs:
           output: trivy-fs-report.txt
 
       - name: Trivy image scan (final image)
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: nodedeck:scan
@@ -100,7 +99,7 @@ jobs:
           output: trivy-image-report.txt
 
       - name: Generate SBOM (CycloneDX)
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .

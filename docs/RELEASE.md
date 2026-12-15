@@ -19,15 +19,15 @@ the tag, with the tag kept as a trailing comment for humans:
 | `actions/setup-node` | v4 | `49933ea5288caeca8642d1e84afbd3f7d6820020` | ci.yml, release.yml |
 | `actions/setup-python` | v5 | `a26af69be951a213d495a4c3e4e4022e16d87065` | ci.yml, release.yml |
 | `actions/upload-artifact` | v4 | `ea165f8d65b6e75b540449e92b4886f43607fa02` | ci.yml, release.yml |
-| `aquasecurity/trivy-action` | v0.28.0 | `915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2` | release.yml |
+| `aquasecurity/trivy-action` | v0.36.0 | `ed142fd0673e97e23eac54620cfb913e5ce36c25` | release.yml |
 | `docker/setup-qemu-action` | v3 | `c7c53464625b32c7a7e944ae62b3e17d2b600130` | release.yml |
 | `docker/setup-buildx-action` | v3 | `8d2750c68a42422c14e847fe6c8ac0403b4cbd6f` | release.yml |
 | `docker/login-action` | v3 | `c94ce9fb468520275223c153574b00df6fe4bcc9` | release.yml |
 | `docker/build-push-action` | v6 | `10e90e3645eae34f1e60eeb005ba3a3d33f178e8` | release.yml |
 
-Note: upstream's trivy tag is `v0.28.0`; the bare ref `0.28.0` never existed,
-so the previous tag-form reference was unresolvable at runtime. The SHA pin
-above is the commit behind `v0.28.0` and repairs that latent breakage.
+Note: `aquasecurity/trivy-action` was bumped from `v0.28.0` to `v0.36.0` because
+`v0.28.0` referenced `aquasecurity/setup-trivy@v0.2.1` which was removed
+upstream; `v0.36.0` pins `setup-trivy` by commit SHA.
 
 **Bump procedure.** Resolve the new tag to its commit authoritatively (annotated
 tags dereference through the tags API):
