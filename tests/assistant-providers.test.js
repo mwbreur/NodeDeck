@@ -64,7 +64,30 @@ describe('assistant providers', () => {
    expect(env.providers.status().enabled).toBe(false);
    expect(env.providers.buildAgent(STUB_TOOLS)).toBeNull();
     expect(MODES).toEqual(['disabled', 'ollama', 'integrated', 'openai']);
- });
+});
+
+  it('kill switch: mode back to disabled stops the agent with zero further outbound calls', async () => {
+    const fetch = fakeFetch(() => jsonResponse({ message: { role: 'assistant', content: 'ok' } }));
+    const env = withProviders(fetch.impl);
+    env.providers.setSettings({ mode: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'llama3' });
+    const agent = env.providers.buildAgent(STUB_TOOLS);
+    await agent.ask({ message: 'Status?', userRole: 'viewer' });
+    expect(fetch.calls.length).toBe(1);
+
+    // Issue #52 security: the global kill switch must take effect on the next
+    // request without a restart — no agent, no outbound calls.
+    env.providers.setSettings({ mode: 'disabled' });
+    expect(env.providers.buildAgent(STUB_TOOLS)).toBeNull();
+    expect(env.providers.status().enabled).toBe(false);
+    expect(fetch.calls.length).toBe(1);
+
+    // A freshly constructed instance (simulating a restart) also sees disabled.
+    const reopened = createAssistantProviders({
+      db: env.db, vault: env.vault, fetchImpl: fetch.impl
+    });
+    expect(reopened.buildAgent(STUB_TOOLS)).toBeNull();
+    expect(fetch.calls.length).toBe(1);
+  });
 
   it('rejects invalid modes, urls and models', () => {
     const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
