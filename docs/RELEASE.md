@@ -42,10 +42,10 @@ bump in the release notes. Never re-introduce a bare tag reference.
 
 ## 2. Base image pinned by tag and digest
 
-The Dockerfile pins `node:22.14.0-alpine` **and** its manifest-list digest:
+The Dockerfile pins `node:22.24.0-alpine` **and** its manifest-list digest:
 
 ```
-FROM node:22.14.0-alpine@sha256:9bef0ef1e268f60627da9ba7d7605e8831d5b56ad07487d24d1aa386336d1944
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 ```
 
 The digest is the manifest-*list* hash, so `linux/amd64` and `linux/arm64`
@@ -55,7 +55,7 @@ byte-exact against upstream retags. Verify before bumping:
 ```bash
 TOKEN=$(curl -sf "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull" | sed 's/.*"token":"\([^"]*\)".*/\1/')
 curl -sI -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.oci.image.index.v1+json' \
-  https://registry-1.docker.io/v2/library/node/manifests/22.14.0-alpine \
+  https://registry-1.docker.io/v2/library/node/manifests/22.24.0-alpine \
   | grep -i docker-content-digest
 ```
 

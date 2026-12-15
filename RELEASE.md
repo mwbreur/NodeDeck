@@ -16,7 +16,7 @@ The image runs as the non-root `node` user with a built-in `HEALTHCHECK`
 and exercised at runtime by the compose quick-start in `ci.yml`.
 
 Base image policy: the Dockerfile `FROM` line must be pinned to an exact tag
-(currently `node:22.14.0-alpine`) or a digest. Floating tags (`latest`,
+(currently `node:22.24.0-alpine`) or a digest. Floating tags (`latest`,
 major-only like `node:22-alpine`) are rejected by the release gate. Bump the
 pin deliberately in a PR; the bump itself goes through full CI.
 

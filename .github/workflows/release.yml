@@ -108,6 +108,7 @@ jobs:
           exit-code: '0'
 
       - name: Upload security artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: security-reports

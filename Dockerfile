@@ -1,7 +1,7 @@
 # Issue #20/#38: base image pinned by TAG *and* immutable digest. The digest is
-# the manifest-list hash of node:22.14.0-alpine, so multi-arch pulls resolve
+# the manifest-list hash of node:22.24.0-alpine, so multi-arch pulls resolve
 # per platform while staying byte-exact. Bump procedure: docs/RELEASE.md.
-FROM node:22.14.0-alpine@sha256:9bef0ef1e268f60627da9ba7d7605e8831d5b56ad07487d24d1aa386336d1944
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
 ENV NODE_ENV=production \
     PORT=8097 \
