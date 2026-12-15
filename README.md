@@ -28,19 +28,52 @@ browser-only portal (no server, no accounts). See "Static mode" below.
   confirmation.
 - **Topology, discovery, actions and rules** — API namespaces for the network
   map, opt-in allowlisted discovery, prepared/confirmed actions and event rules,
-  with a visual IF/THEN rule editor and automatic rule evaluation/notifications.
+  with a visual IF/THEN rule editor and automatic rule evaluation/notifications
+  (with allowlisted webhook destinations to prevent SSRF).
 - **Incidents and uptime reporting** — sustained-failure detection, acknowledgement,
   assignment, annotations, resolution, uptime reports and CSV/JSON export.
+- **Diagnostics and self-test** — built-in self-test verifying backup integrity,
+  service config and schema health, with redacted export.
 - **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
   displays.
 - **Dashboard UI** — service cards with live status, network topology diagram,
   command palette, GitHub project cards and download links.
-- **AI assistant** — an assistant panel (Admin → Assistant) with read-only
-  tools, a proposal/approval workflow for changes, rate limiting and redacted
-  feedback; it runs against an external OpenAI-compatible endpoint or a fully
-  local model. See "AI assistant & local LLM" below.
+- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
+  read-only tools, deterministic proposal preview and server-verified approval
+  for changes/privileged tools, central redaction with a remote-disclosure gate,
+  hardware capacity reporting, rate limiting and redacted feedback. Runs against
+  an external OpenAI-compatible endpoint or a fully local model. See "AI
+  assistant & local LLM" below.
+- **Hardened container & supply chain** — multi-arch (`linux/amd64`,
+  `linux/arm64`) non-root, read-only container published to GHCR on every
+  release, built on a digest-pinned Alpine base with unused package managers
+  stripped, Trivy-scanned and accompanied by a CycloneDX SBOM
+  ([docs/RELEASE.md](docs/RELEASE.md)).
 
 ## Quick start
+
+### Option A: Pre-built Docker image (GHCR)
+
+Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GitHub
+Container Registry on each release:
+
+```bash
+docker run -d \
+  --name nodedeck \
+  --restart unless-stopped \
+  -p 127.0.0.1:8097:8097 \
+  -v nodedeck-data:/data \
+  --read-only \
+  --tmpfs /tmp:size=16m,noexec,nosuid \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  ghcr.io/mwbreur/nodedeck:latest
+```
+
+Pin a specific release tag (e.g. `ghcr.io/mwbreur/nodedeck:v1.1.1`) for
+reproducible deployments.
+
+### Option B: Docker Compose (from source / with local LLM)
 
 ```bash
 git clone https://github.com/mwbreur/NodeDeck.git
@@ -52,8 +85,8 @@ docker compose logs -f nodedeck
 ```
 
 Open <http://127.0.0.1:8097>. On first run the setup screen creates the admin
-account (`POST /api/v1/setup`); sign in and configure services. The Compose
-file publishes on localhost only — put it behind a trusted reverse proxy with
+account (`POST /api/v1/setup`); sign in and configure services. Both setups
+publish on localhost only — put NodeDeck behind a trusted reverse proxy with
 TLS for remote access. `GET /api/v1/health` reports runtime and probe-worker
 readiness; Docker's health check polls it.
 
@@ -63,10 +96,13 @@ walkthrough, upgrade and recovery procedures:
 
 ## AI assistant & local LLM (optional)
 
-The dashboard ships an AI assistant panel (**Admin → Assistant**). It offers
-read-only tools, a proposal/approval workflow for any change, rate limiting and
-redacted feedback. A provider can be an external OpenAI-compatible endpoint (any
-base URL + API key) or a fully local model.
+The dashboard ships a streamlined AI assistant panel (**Admin → Assistant**). It
+offers read-only tools, a deterministic proposal/approval workflow for any
+change or privileged diagnostic, hardware capacity reporting
+(`scripts/assistant-capacity.js`), central redaction with a remote-disclosure
+gate for external endpoints, rate limiting and redacted feedback. A provider can
+be an external OpenAI-compatible endpoint (any base URL + API key) or a fully
+local model.
 
 **One-click local LLM — no cloud, no API key:**
 
@@ -97,11 +133,11 @@ mode; the Docker platform above is the recommended deployment.
 ```
 index.html, app.js, assistant-panel.js, style.css   dashboard UI (served by the container; also usable statically)
 server/                         Node API server: auth, roles, probes, vault, audit, backups, discovery, rules
-scripts/                        backup/restore CLI tools and static doc checks
+scripts/                        backup/restore CLIs, local-LLM setup, capacity check, release gate & doc checks
 config/                         services.example.json template
 agent/                          local agent config (gitignored) for browser-mode integrations
-docs/                           Docker setup, integrations contract, roadmap
-compose.yaml, Dockerfile        hardened single-container deployment
+docs/                           Docker setup, release/supply-chain policy, integrations contract, SDK & roadmap
+compose.yaml, Dockerfile        hardened single-container deployment (plus optional llama.cpp LLM profile)
 ```
 
 There is no build system. After changing `app.js`, bump the cache-buster in
