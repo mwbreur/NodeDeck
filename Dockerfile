@@ -13,7 +13,10 @@ WORKDIR /app
 COPY --chown=node:node . .
 
 # A fresh named volume inherits this ownership so the non-root process can persist history.
-RUN mkdir -p /data && chown node:node /data
+# Strip unused package managers (npm/corepack/yarn) from the runtime image to reduce attack surface.
+RUN mkdir -p /data && chown node:node /data \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn* \
+              /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 USER node
 
