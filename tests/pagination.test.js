@@ -54,7 +54,7 @@ afterEach(() => {
 describe('migration v8 scale indexes', () => {
   it('schema upgrades to v8 and carries the three new indexes', () => {
     const { db } = seededGraph(5, 5);
-    expect(getSchemaVersion(db)).toBe(8);
+    expect(getSchemaVersion(db)).toBe(9);
     const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name);
     expect(names).toContain('idx_edges_source');
     expect(names).toContain('idx_edges_target');

@@ -141,7 +141,7 @@ describe('graceful shutdown durability', () => {
     // The volume survived the shutdown byte-for-queryable: schema intact,
     // services intact, and the queued row exactly as it was left.
     const probe = openDatabase(dir);
-    expect(getSchemaVersion(probe)).toBe(8);
+    expect(getSchemaVersion(probe)).toBe(9);
     expect(createStore(probe).listServices().map((s) => s.id).sort()).toEqual(['nas', 'router']);
     const row = probe.prepare('SELECT status, attempts, delivered_at, payload FROM rule_outbox WHERE id = ?').get(rowId);
     expect(row).toBeDefined();

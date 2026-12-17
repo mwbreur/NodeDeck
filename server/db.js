@@ -234,8 +234,7 @@ const MIGRATIONS = [
         'UNIQUE (incident_id, kind, ref_id))'
       );
     }
-  }
-  ,
+  },
   {
     // Issue #33: host metrics. Raw per-sample rows keep value NULL whenever a
     // sensor is unavailable (never coerced to 0); metric_aggregates holds the
@@ -254,11 +253,10 @@ const MIGRATIONS = [
         'bucket_start TEXT NOT NULL, bucket_end TEXT NOT NULL, avg REAL, min REAL, max REAL, ' +
         'samples INTEGER NOT NULL, tier TEXT NOT NULL)'
       );
-     db.exec('CREATE INDEX idx_host_metrics_svc ON host_metrics (service_id, metric, collected_at)');
-     db.exec('CREATE INDEX idx_agg_svc ON metric_aggregates (service_id, metric, bucket_start)');
-   }
- }
-  ,
+      db.exec('CREATE INDEX idx_host_metrics_svc ON host_metrics (service_id, metric, collected_at)');
+      db.exec('CREATE INDEX idx_agg_svc ON metric_aggregates (service_id, metric, bucket_start)');
+    }
+  },
   {
     // Issue #39: scale indexes. Edge lookups filter by either endpoint
     // (OR across source/target) — verified to resolve as MULTI-INDEX OR over
@@ -270,6 +268,15 @@ const MIGRATIONS = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_edges_source ON topology_edges (source_node_id)');
       db.exec('CREATE INDEX IF NOT EXISTS idx_edges_target ON topology_edges (target_node_id)');
       db.exec('CREATE INDEX IF NOT EXISTS idx_discovery_run ON discovery_runs (mode, status, started_at)');
+    }
+  },
+  {
+    // Issue #65: typed probe dispatch. Persist the probe type alongside the
+    // endpoint URL so TCP/DNS discoveries are monitored with matching probes
+    // instead of HTTP GETs. Existing rows backfill to 'http'.
+    version: 9,
+    up(db) {
+      db.exec("ALTER TABLE services ADD COLUMN probe_type TEXT NOT NULL DEFAULT 'http'");
     }
   }
 ];

@@ -20,8 +20,17 @@ function toSample(row) {
 
 function createStore(db) {
   function listServices() {
-    return db.prepare('SELECT id, name, url, interval_ms AS intervalMs FROM services ORDER BY id').all()
-      .map((row) => ({ id: row.id, name: row.name, url: row.url, intervalMs: row.intervalMs }));
+    return db.prepare(
+      'SELECT id, name, url, interval_ms AS intervalMs, probe_type AS probeType FROM services ORDER BY id'
+    ).all()
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        url: row.url,
+        intervalMs: row.intervalMs,
+        // Issue #65: legacy rows migrated before probe_type existed read as http.
+        probeType: row.probeType != null ? row.probeType : 'http'
+      }));
   }
 
   // Atomically swap the whole service configuration. Invalid rows (NOT NULL
@@ -31,9 +40,12 @@ function createStore(db) {
     db.exec('BEGIN');
     try {
       db.exec('DELETE FROM services');
-      const insert = db.prepare('INSERT INTO services (id, name, url, interval_ms) VALUES (?, ?, ?, ?)');
+      const insert = db.prepare(
+        'INSERT INTO services (id, name, url, interval_ms, probe_type) VALUES (?, ?, ?, ?, ?)'
+      );
       for (const service of services) {
-        insert.run(service.id, service.name, service.url, service.intervalMs);
+        insert.run(service.id, service.name, service.url, service.intervalMs,
+          service.probeType != null ? service.probeType : 'http');
       }
       db.exec('COMMIT');
     } catch (error) {
