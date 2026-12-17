@@ -32,6 +32,22 @@
     return parts.join(' · ');
   }
 
+  // Issue #66 — consent-state wording for the remote-data disclosure. Pure so
+  // it stays unit-testable; the DOM wiring below mirrors the server state.
+  function consentLine(status) {
+    if (!status || typeof status !== 'object') return '';
+    if (status.scope !== 'remote') return 'Local scope — no remote data disclosure required.';
+    return status.remoteDisclosureAccepted
+      ? 'Remote disclosure ACCEPTED — observations leave this installation until revoked.'
+      : 'Remote disclosure REQUIRED — no remote request may be sent until it is accepted.';
+  }
+
+  // Issue #66 — the revoke control is only meaningful while a stale acceptance
+  // exists on a remote-scope provider.
+  function canRevokeDisclosure(status) {
+    return Boolean(status && status.scope === 'remote' && status.remoteDisclosureAccepted);
+  }
+
   // Render an ask() result as plain text for the reply box.
   function formatReply(result) {
     if (!result || typeof result !== 'object') return '';
@@ -90,6 +106,8 @@
   }
 
   NS.statusLine = statusLine;
+  NS.consentLine = consentLine;
+  NS.canRevokeDisclosure = canRevokeDisclosure;
   NS.formatReply = formatReply;
   NS.replyMeta = replyMeta;
   NS.summarizeProposal = summarizeProposal;
@@ -193,6 +211,17 @@
     settings.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-status', role: 'status' }, 'Loading status…'));
     panel.appendChild(settings);
 
+    /* --- Remote data disclosure consent (issue #66) --- */
+    var consentSec = section('Remote data disclosure');
+    consentSec.appendChild(make('p', { 'class': 'admin-note', id: 'assistant-consent', role: 'status' }, ''));
+    var consentActions = make('div', { 'class': 'rule-form-actions' });
+    var acceptBtn = make('button', { id: 'assistant-disclosure-accept', type: 'button', 'class': 'admin-btn ghost', disabled: 'disabled' }, 'Accept disclosure');
+    var revokeBtn = make('button', { id: 'assistant-disclosure-revoke', type: 'button', 'class': 'admin-btn ghost', disabled: 'disabled' }, 'Revoke disclosure');
+    consentActions.appendChild(acceptBtn);
+    consentActions.appendChild(revokeBtn);
+    consentSec.appendChild(consentActions);
+    panel.appendChild(consentSec);
+
     // Integrated mode: the managed llama-server listens on loopback with an
     // OpenAI-compatible /v1 surface; auto-fill the defaults and warn that CPU
     // inference on this hardware class is slow (bench-verified numbers).
@@ -250,6 +279,34 @@
         refreshStatus();
       } catch (err) {
         setStatus(document.getElementById('assistant-settings-status'), errorText(err), true);
+      }
+    });
+
+    // Issue #66: explicit consent controls. Accept records the disclosure;
+    // revoke deletes it so remote requests fail closed until accepted again.
+    acceptBtn.addEventListener('click', async function () {
+      acceptBtn.disabled = true;
+      try {
+        await api('PUT', '/api/v1/assistant/settings', { acceptRemoteDisclosure: true });
+        setStatus(document.getElementById('assistant-settings-status'),
+          'Disclosure accepted — remote providers may now send redacted observations.');
+        refreshStatus();
+      } catch (err) {
+        setStatus(document.getElementById('assistant-settings-status'), errorText(err), true);
+        acceptBtn.disabled = false;
+      }
+    });
+
+    revokeBtn.addEventListener('click', async function () {
+      revokeBtn.disabled = true;
+      try {
+        await api('PUT', '/api/v1/assistant/settings', { revokeRemoteDisclosure: true });
+        setStatus(document.getElementById('assistant-settings-status'),
+          'Disclosure revoked — remote requests fail closed until it is accepted again.');
+        refreshStatus();
+      } catch (err) {
+        setStatus(document.getElementById('assistant-settings-status'), errorText(err), true);
+        revokeBtn.disabled = false;
       }
     });
 
@@ -373,6 +430,20 @@
     try {
       var status = await api('GET', '/api/v1/assistant/status');
       setStatus(document.getElementById('assistant-status'), statusLine(status));
+      // Issue #66: keep the consent state and its controls in sync with the
+      // server so a revoked acceptance is visible immediately.
+      var consentEl = document.getElementById('assistant-consent');
+      if (consentEl) consentEl.textContent = consentLine(status);
+      var acceptEl = document.getElementById('assistant-disclosure-accept');
+      if (acceptEl) {
+        if (status.scope === 'remote' && !status.remoteDisclosureAccepted) acceptEl.removeAttribute('disabled');
+        else acceptEl.setAttribute('disabled', 'disabled');
+      }
+      var revokeEl = document.getElementById('assistant-disclosure-revoke');
+      if (revokeEl) {
+        if (canRevokeDisclosure(status)) revokeEl.removeAttribute('disabled');
+        else revokeEl.setAttribute('disabled', 'disabled');
+      }
       // status() is already masked ({enabled, mode, model, baseUrl, apiKeyConfigured}).
       var modeEl = document.getElementById('assistant-mode');
       if (modeEl && status.mode) modeEl.value = status.mode;

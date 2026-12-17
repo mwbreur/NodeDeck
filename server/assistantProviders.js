@@ -71,6 +71,12 @@ function setMeta(db, key, value) {
   ).run(key, value);
 }
 
+// Issue #66: removal path for a persisted setting so consent can be revoked
+// instead of only written. Deleting a missing row is a no-op.
+function deleteMeta(db, key) {
+  db.prepare('DELETE FROM meta WHERE key = ?').run(key);
+}
+
 function normalizeBaseUrl(raw) {
   if (typeof raw !== 'string' || raw.trim().length === 0) {
     throw new AssistantProviderError('INVALID_URL', 'baseUrl must be a non-empty string.');
@@ -225,11 +231,21 @@ function createAssistantProviders(options = {}) {
   // Validate and persist settings. An apiKey string rotates the vault entry;
   // an explicit removeApiKey clears it. Switching modes never deletes the key —
   // re-enabling openai later keeps working until it is revoked deliberately.
+  // Issue #66: acceptRemoteDisclosure is now tri-state — true records the
+  // acceptance timestamp, false deletes any persisted acceptance (explicit
+  // revocation; remote requests fail closed until accepted again), undefined
+  // leaves the stored state untouched. Mode switches alone never clear it,
+  // so revocation stays an explicit administrator action.
   function setSettings(input = {}) {
     const mode = typeof input.mode === 'string' ? input.mode : undefined;
     if (mode !== undefined && !MODES.includes(mode)) {
       throw new AssistantProviderError('INVALID_MODE',
         `mode must be one of: ${MODES.join(', ')}.`);
+    }
+    if (input.acceptRemoteDisclosure !== undefined
+      && typeof input.acceptRemoteDisclosure !== 'boolean') {
+      throw new AssistantProviderError('INVALID_DISCLOSURE',
+        'acceptRemoteDisclosure must be a boolean.');
     }
     const nextMode = mode !== undefined ? mode : getSettings().mode;
 
@@ -258,9 +274,13 @@ function createAssistantProviders(options = {}) {
       }
     }
     // Issue #63: explicit acceptance of the remote-data disclosure, recorded so
-    // buildAgent refuses any remote request until it is set.
+    // buildAgent refuses any remote request until it is set. Issue #66: an
+    // explicit false clears the persisted record so a stale acceptance cannot
+    // silently re-authorize later remote use.
     if (input.acceptRemoteDisclosure === true) {
       setMeta(db, META_DISCLOSURE_KEY, new Date().toISOString());
+    } else if (input.acceptRemoteDisclosure === false) {
+      deleteMeta(db, META_DISCLOSURE_KEY);
     }
     return getSettings();
   }
@@ -398,6 +418,14 @@ function createAssistantProviders(options = {}) {
     return getMeta(db, META_DISCLOSURE_KEY) !== null;
   }
 
+  // Issue #66: explicit revocation of the remote-data disclosure. Deletes the
+  // persisted acceptance record; buildAgent then fails closed (REMOTE_DISCLOSURE_REQUIRED)
+  // for every remote provider until the disclosure is accepted again. Idempotent.
+  function revokeRemoteDisclosure() {
+    deleteMeta(db, META_DISCLOSURE_KEY);
+    return Object.assign({ revoked: true }, remoteDisclosure());
+  }
+
   function buildProvider() {
     const settings = getSettings();
     requireConfigured(settings);
@@ -455,7 +483,7 @@ function createAssistantProviders(options = {}) {
     };
   }
 
-  return { getSettings, setSettings, buildAgent, buildProvider, status, remoteDisclosure, MODES, API_KEY_VAULT_NAME };
+  return { getSettings, setSettings, buildAgent, buildProvider, status, remoteDisclosure, revokeRemoteDisclosure, MODES, API_KEY_VAULT_NAME };
 }
 
 module.exports = {
