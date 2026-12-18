@@ -158,11 +158,16 @@ async function probe(service, externalSignal, options = {}) {
     if (probeType === null) {
       return unreachableSample(service, started, 'unsupported-probe-type');
     }
-    if (probeType === 'tcp') return probeTcp(service, started, controller.signal);
-    if (probeType === 'dns') {
-      return probeDns(service, started, controller.signal, options.dnsResolverFactory);
-    }
-    return probeHttp(service, started, controller.signal);
+    // Await INSIDE the try: an async function's finally block runs when the
+    // return statement executes, not when the returned promise settles -- a
+    // bare `return probeX(...)` would clear the timeout and detach the abort
+    // listener before the probe finishes, disabling BOTH cancellation paths
+    // (a silent endpoint then hangs forever and blocks scheduler.stop()).
+    let sample;
+    if (probeType === 'tcp') sample = await probeTcp(service, started, controller.signal);
+    else if (probeType === 'dns') sample = await probeDns(service, started, controller.signal, options.dnsResolverFactory);
+    else sample = await probeHttp(service, started, controller.signal);
+    return sample;
   } finally {
     clearTimeout(timeout);
     if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);

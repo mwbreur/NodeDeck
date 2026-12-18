@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
+import net from 'node:net';
+// The server-side probe engine (server/probe.js) backs the cancellation suite below.
+import { probe, PROBE_TIMEOUT_MS } from '../server/probe.js';
 
 // probe.js is a browser IIFE attaching window.NodeDeckProbe. Load the source
 // into this context with window aliased to globalThis and fetch stubbed per
@@ -245,4 +248,56 @@ describe('shutdown', () => {
     P.shutdown(); // idempotent — must not throw
     expect(P.metrics().inFlight).toBe(0);
   });
+});
+// Regression: probes must stay cancellable. A bare `return probeX(...)` inside
+// try/finally cleared the timeout and detached the abort listener before the
+// probe settled, so silent endpoints hung forever and blocked shutdown (#72).
+describe('probe cancellation guarantees', () => {
+  function blackHoleServer() {
+    return new Promise((resolve) => {
+      const sockets = new Set();
+      const server = net.createServer((socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+        // accept and hold silently -- never respond
+      });
+      server.listen(0, '127.0.0.1', () => resolve({ server, sockets }));
+    });
+  }
+
+  it('settles unreachable within the probe timeout against a silent endpoint', async () => {
+    const { server, sockets } = await blackHoleServer();
+    const port = server.address().port;
+    try {
+      const startedAt = Date.now();
+      const sample = await probe({ id: 'silent', name: 'Silent', url: `http://127.0.0.1:${port}/`, intervalMs: 60000 });
+      const elapsed = Date.now() - startedAt;
+      expect(sample.state).toBe('unreachable');
+      expect(elapsed).toBeLessThanOrEqual(PROBE_TIMEOUT_MS + 2000);
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise((r) => server.close(r));
+    }
+  }, 15000);
+
+  it('an external abort cancels an in-flight HTTP probe immediately', async () => {
+    const { server, sockets } = await blackHoleServer();
+    const port = server.address().port;
+    const controller = new AbortController();
+    try {
+      const pending = probe(
+        { id: 'silent2', name: 'Silent2', url: `http://127.0.0.1:${port}/`, intervalMs: 60000 },
+        controller.signal
+      );
+      setTimeout(() => controller.abort(), 30);
+      const sample = await Promise.race([
+        pending,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('external abort did not cancel the probe')), 1500))
+      ]);
+      expect(sample.state).toBe('unreachable');
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise((r) => server.close(r));
+    }
+  }, 10000);
 });
