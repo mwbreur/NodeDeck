@@ -165,11 +165,19 @@ describe('restart recovery and graceful shutdown', () => {
 
     // Graceful shutdown: SIGTERM drains, exits 0 well inside the 10s safety net.
     child.kill('SIGTERM');
-    const exitCode = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('graceful shutdown exceeded 9s')), 9000);
-      child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    const exited = new Promise((resolve) => {
+      child.on('exit', (code, signal) => resolve({ code, signal }));
     });
-    expect(exitCode).toBe(0);
+    const raced = await Promise.race([exited, sleep(9000).then(() => null)]);
+    if (raced === null) {
+      // Diagnostic path: surface the child's output tail on overrun so the CI
+      // failure names the blocking stage instead of only the timeout.
+      child.kill('SIGKILL');
+      const final = await exited;
+      throw new Error('graceful shutdown exceeded 9s (forced exit ' + JSON.stringify(final) +
+        '); child output tail:\n' + log.slice(-2000));
+    }
+    expect(raced.code).toBe(0);
     expect(log).toContain('shutting down');
   }, 30000);
 });

@@ -107,13 +107,23 @@ async function waitForHealthy(port) {
   return false;
 }
 
-async function sigtermAndAwait(child) {
+async function sigtermAndAwait(instance) {
+  const child = instance.child;
   child.kill('SIGTERM');
-  const exitCode = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('graceful shutdown exceeded 9s')), 9000);
-    child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+  const exited = new Promise((resolve) => {
+    child.on('exit', (code, signal) => resolve({ code, signal }));
   });
-  return exitCode;
+  const raced = await Promise.race([exited, sleep(9000).then(() => null)]);
+  if (raced === null) {
+    // Diagnostic path: when graceful shutdown overruns its budget, surface the
+    // child's own output tail (and a forced final exit) so CI failures name
+    // the blocking stage instead of reporting only the timeout.
+    child.kill('SIGKILL');
+    const final = await exited;
+    throw new Error('graceful shutdown exceeded 9s (forced exit ' + JSON.stringify(final) +
+      '); child output tail:\n' + instance.log().slice(-2000));
+  }
+  return raced.code;
 }
 
 describe('graceful shutdown durability', () => {
@@ -134,7 +144,7 @@ describe('graceful shutdown durability', () => {
 
     const instance = spawnInstance(dir);
     expect(await waitForHealthy(instance.port)).toBe(true);
-    const exitCode = await sigtermAndAwait(instance.child);
+    const exitCode = await sigtermAndAwait(instance);
     expect(exitCode).toBe(0);
     expect(instance.log()).toContain('shutting down');
 
@@ -188,7 +198,7 @@ describe('dispatch queue resumes after restart', () => {
     expect(row.status).toBe('delivered');
     expect(row.delivered_at).not.toBeNull();
 
-    const exitCode = await sigtermAndAwait(instance.child);
+    const exitCode = await sigtermAndAwait(instance);
     expect(exitCode).toBe(0);
     expect(instance.log()).toContain('shutting down');
   }, 30000);
