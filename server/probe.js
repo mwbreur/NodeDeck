@@ -56,6 +56,9 @@ function unreachableSample(service, startedAt, error) {
 }
 
 async function probeHttp(service, startedAt, signal) {
+  if (signal && signal.aborted) {
+    return unreachableSample(service, startedAt, 'timeout');
+  }
   try {
     const response = await fetch(service.url, {
       method: 'GET',
@@ -80,6 +83,11 @@ async function probeHttp(service, startedAt, signal) {
 
 // TCP-connect check: success means something listens on host:port.
 function probeTcp(service, startedAt, signal) {
+  // An already-aborted signal never replays its 'abort' event, so the listener
+  // below would never fire — bail out immediately instead (#71 hardening).
+  if (signal && signal.aborted) {
+    return Promise.resolve(unreachableSample(service, startedAt, 'timeout'));
+  }
   let endpoint;
   try {
     endpoint = endpointFromUrl(service.url);
@@ -118,6 +126,9 @@ function probeTcp(service, startedAt, signal) {
 
 // DNS query against the resolver hosted at the service URL's hostname.
 async function probeDns(service, startedAt, signal, resolverFactory) {
+  if (signal && signal.aborted) {
+    return unreachableSample(service, startedAt, 'timeout');
+  }
   let endpoint;
   try {
     endpoint = endpointFromUrl(service.url);
@@ -152,7 +163,13 @@ async function probe(service, externalSignal, options = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   const onExternalAbort = () => controller.abort();
-  if (externalSignal) externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  if (externalSignal) {
+    // Fire-and-forget signals that are ALREADY aborted never emit another
+    // 'abort' event; short-circuit so the probe doesn't burn its full timeout
+    // window on a request the caller has already cancelled (#71 hardening).
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   try {
     const probeType = normalizeProbeType(service.probeType);
     if (probeType === null) {

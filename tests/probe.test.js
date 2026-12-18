@@ -300,4 +300,24 @@ describe('probe cancellation guarantees', () => {
       await new Promise((r) => server.close(r));
     }
   }, 10000);
+
+  it('settles immediately when the external signal is already aborted', async () => {
+    const { server, sockets } = await blackHoleServer();
+    const port = server.address().port;
+    const controller = new AbortController();
+    controller.abort(); // aborted BEFORE probe() is called — the 'abort' event never replays
+    try {
+      const startedAt = Date.now();
+      const sample = await probe(
+        { id: 'precancelled', name: 'PreCancelled', url: `http://127.0.0.1:${port}/`, intervalMs: 60000 },
+        controller.signal
+      );
+      const elapsed = Date.now() - startedAt;
+      expect(sample.state).toBe('unreachable');
+      expect(elapsed).toBeLessThan(1000); // must NOT wait out the 4 s probe timeout
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise((r) => server.close(r));
+    }
+  }, 10000);
 });
