@@ -13,6 +13,21 @@ const SEED_MTIME_META_KEY = 'services_seed_mtime';
 
 const SERVICE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
+// Supported probe types (issue #65). Legacy configurations without a probe
+// type remain valid and default to HTTP; unsupported values are rejected with
+// an explicit reason instead of being silently coerced.
+const PROBE_TYPES = ['http', 'tcp', 'dns'];
+
+function normalizeProbeType(id, raw) {
+  if (raw === undefined || raw === null) return 'http';
+  const value = String(raw).trim().toLowerCase();
+  if (value === '') return 'http';
+  if (!PROBE_TYPES.includes(value)) {
+    throw new Error('Service ' + id + ' has an unsupported probe type: ' + value);
+  }
+  return value;
+}
+
 function validateServices(value) {
   if (!Array.isArray(value)) throw new Error('services.json must contain an array');
   const ids = new Set();
@@ -31,7 +46,8 @@ function validateServices(value) {
     }
     const requested = Number(item.intervalMs || DEFAULT_INTERVAL_MS);
     const intervalMs = Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, Number.isFinite(requested) ? requested : DEFAULT_INTERVAL_MS));
-    return { id, name, url: parsed.toString(), intervalMs };
+    const probeType = normalizeProbeType(id, item.probeType);
+    return { id, name, url: parsed.toString(), intervalMs, probeType };
   });
 }
 
@@ -64,6 +80,11 @@ function inspectServices(value) {
     const intervalMs = Number(item.intervalMs);
     if (!Number.isFinite(intervalMs)) issues.push({ index, code: 'INVALID_INTERVAL' });
     else if (intervalMs < MIN_INTERVAL_MS || intervalMs > MAX_INTERVAL_MS) issues.push({ index, code: 'INTERVAL_OUT_OF_RANGE' });
+    if (item.probeType !== undefined && item.probeType !== null && String(item.probeType).trim() !== '') {
+      if (!PROBE_TYPES.includes(String(item.probeType).trim().toLowerCase())) {
+        issues.push({ index, code: 'INVALID_PROBE_TYPE' });
+      }
+    }
   });
   return { valid: issues.length === 0, issues };
 }
@@ -92,4 +113,4 @@ async function seedConfig(store, servicesFile) {
   return validated;
 }
 
-module.exports = { validateServices, inspectServices, seedConfig, SEED_MTIME_META_KEY, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, MAX_INTERVAL_MS };
+module.exports = { validateServices, inspectServices, seedConfig, SEED_MTIME_META_KEY, PROBE_TYPES, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, MAX_INTERVAL_MS };

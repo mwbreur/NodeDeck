@@ -36,10 +36,10 @@ afterEach(() => {
 describe('diagnostics snapshot', () => {
   it('exposes exactly the whitelisted field set', () => {
     const db = tempDb();
-    const diag = createDiagnostics({ db, getSchemaVersion: () => 8 });
+    const diag = createDiagnostics({ db, getSchemaVersion: () => 9 });
     const snap = diag.snapshot();
     expect(Object.keys(snap).sort()).toEqual([...DIAGNOSTIC_FIELDS].sort());
-    expect(snap.schemaVersion).toBe(8);
+    expect(snap.schemaVersion).toBe(9);
     expect(typeof snap.uptimeMs).toBe('number');
     expect(typeof snap.eventLoopLagMs).toBe('number');
     expect(typeof snap.memoryMB.rss).toBe('number');
@@ -52,14 +52,14 @@ describe('diagnostics snapshot', () => {
     db.prepare('INSERT INTO services (id, name, url, interval_ms) VALUES (?, ?, ?, ?)').run('svc-2', 'Two', 'http://127.0.0.1:9/y', 60000);
     db.prepare('INSERT INTO history_samples (service_id, state, status_code, latency_ms, error, checked_at) VALUES (?, ?, ?, ?, NULL, ?)').run('svc-1', 'up', 200, 5, now);
     db.prepare('INSERT INTO history_samples (service_id, state, status_code, latency_ms, error, checked_at) VALUES (?, ?, ?, ?, ?, ?)').run('svc-1', 'down', 0, null, 'timeout', now);
-    const diag = createDiagnostics({ db, getSchemaVersion: () => 8 });
+    const diag = createDiagnostics({ db, getSchemaVersion: () => 9 });
     const snap = diag.snapshot();
     expect(snap.services).toBe(2);
     expect(snap.historySamples).toBe(2);
   });
 
   it('redact strips any key outside the whitelist', () => {
-    const diag = createDiagnostics({ getSchemaVersion: () => 8 });
+    const diag = createDiagnostics({ getSchemaVersion: () => 9 });
     const poisoned = {
       uptimeMs: 10,
       services: 1,
@@ -78,13 +78,13 @@ describe('diagnostics snapshot', () => {
   it('snapshot never reads config or environment values', () => {
     process.env.NODEDECK_FAKE_SECRET = 'leak-me';
     const db = tempDb();
-    const diag = createDiagnostics({ db, getSchemaVersion: () => 8 });
+    const diag = createDiagnostics({ db, getSchemaVersion: () => 9 });
     expect(JSON.stringify(diag.snapshot())).not.toContain('leak-me');
     delete process.env.NODEDECK_FAKE_SECRET;
   });
 
   it('start/stop own the lag timer and are idempotent', () => {
-    const diag = createDiagnostics({ getSchemaVersion: () => 8 });
+    const diag = createDiagnostics({ getSchemaVersion: () => 9 });
     diag.start();
     diag.start(); // double-start must not stack timers
     expect(diag.sampleLag()).toBeGreaterThanOrEqual(0);

@@ -392,6 +392,26 @@ async function main() {
     await serveStatic(parsed.pathname, res, req.method);
   });
 
+  // Graceful-drain support: track live sockets and their in-flight request
+  // counts so shutdown can sever idle keep-alive connections immediately
+  // instead of waiting for each pooled connection to reach its HTTP
+  // keep-alive timeout — a wait whose duration varies by environment.
+  const liveSockets = new Set();
+  server.on('connection', (socket) => {
+    liveSockets.add(socket);
+    socket.inflightRequests = 0;
+    socket.once('close', () => liveSockets.delete(socket));
+  });
+  server.on('request', (req, res) => {
+    const socket = req.socket;
+    socket.inflightRequests += 1;
+    // 'close' fires exactly once per response lifecycle, covering both
+    // completed and aborted responses.
+    res.once('close', () => {
+      socket.inflightRequests = Math.max(0, socket.inflightRequests - 1);
+    });
+  });
+
   server.listen(PORT, HOST, () => {
     console.log('[NodeDeck] listening on ' + HOST + ':' + PORT);
     console.log('[NodeDeck] loaded ' + services.length + ' configured services');
@@ -434,6 +454,13 @@ async function main() {
     diagnosticsInstance.stop();
     clearInterval(sessionPurgeTimer);
     scheduler.stop().then(() => {
+      // Sever idle keep-alive sockets now: server.close() would otherwise
+      // block on every pooled connection until its keep-alive timeout, which
+      // can outlast the graceful-shutdown budget on slow or black-holed
+      // networks. Busy sockets keep serving their in-flight request.
+      for (const socket of liveSockets) {
+        if (!socket.inflightRequests) socket.destroy();
+      }
       server.close(() => {
         db.close();
         process.exit(0);

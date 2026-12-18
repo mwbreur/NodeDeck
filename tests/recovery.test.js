@@ -85,7 +85,7 @@ describe('interrupted restore', () => {
     existing.close();
     const beforeBytes = readFileSync(join(targetDir, 'nodedeck.db'));
 
-    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 8 });
+    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 9 });
 
     // Simulate an interruption exactly at the dangerous moment: the rename
     // that swaps staging -> target. node:fs builtins are a shared singleton
@@ -121,12 +121,12 @@ describe('restart recovery and graceful shutdown', () => {
     const dbPath = join(backupsDir, manifest.dbFile);
 
     const targetDir = tempDir('nodedeck-recovery-restart-');
-    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 8 });
+    const validated = validateBackup(dbPath, manifest, { currentSchemaVersion: 9 });
     restoreBackup({ dbPath, manifest: validated, dataDir: targetDir });
 
     // The restored volume carries the data before any process touches it.
     const probe = openDatabase(targetDir);
-    expect(getSchemaVersion(probe)).toBe(8);
+    expect(getSchemaVersion(probe)).toBe(9);
     expect(createStore(probe).listServices().map((s) => s.id)).toEqual(['nas', 'router']);
     probe.close();
 
@@ -165,11 +165,19 @@ describe('restart recovery and graceful shutdown', () => {
 
     // Graceful shutdown: SIGTERM drains, exits 0 well inside the 10s safety net.
     child.kill('SIGTERM');
-    const exitCode = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('graceful shutdown exceeded 9s')), 9000);
-      child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    const exited = new Promise((resolve) => {
+      child.on('exit', (code, signal) => resolve({ code, signal }));
     });
-    expect(exitCode).toBe(0);
+    const raced = await Promise.race([exited, sleep(9000).then(() => null)]);
+    if (raced === null) {
+      // Diagnostic path: surface the child's output tail on overrun so the CI
+      // failure names the blocking stage instead of only the timeout.
+      child.kill('SIGKILL');
+      const final = await exited;
+      throw new Error('graceful shutdown exceeded 9s (forced exit ' + JSON.stringify(final) +
+        '); child output tail:\n' + log.slice(-2000));
+    }
+    expect(raced.code).toBe(0);
     expect(log).toContain('shutting down');
   }, 30000);
 });
