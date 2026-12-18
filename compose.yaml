@@ -49,13 +49,17 @@ services:
   # reaches it at http://127.0.0.1:8081/v1 and no port is published to the
   # host — the integrated provider can never phone home. No API key.
   #
-  # Supply chain: same policy as the NodeDeck image — pin the image to
-  # @sha256:... for reproducible deploys; the tag is shown for readability.
+  # Supply chain (issue #67): same policy as the NodeDeck image — the image is
+  # pinned to an immutable @sha256:... digest for reproducible deploys; the
+  # mutable tag is kept only for readability. Re-pin procedure: resolve a new
+  # digest (docker manifest inspect ghcr.io/ggml-org/llama.cpp:server, or the
+  # Docker-Content-Digest header from the GHCR registry API), bump this digest
+  # together with scripts/llm-model.sha256, then re-run the test gates.
   # Flags are the standard llama-server HTTP options; --port defaults to 9931
   # so 8081 is set explicitly, and --host (default already 127.0.0.1) is stated
   # to make the loopback guarantee explicit.
   llm:
-    image: ${LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    image: ${LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     profiles: ["llm"]
     network_mode: service:nodedeck
     depends_on:

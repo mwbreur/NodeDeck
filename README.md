@@ -110,14 +110,23 @@ local model.
 scripts/setup-integrated-llm.sh
 ```
 
-The script downloads a local GGUF (Qwen3-4B, Q4_K_M), starts a llama.cpp server
-inside the NodeDeck Docker network (`docker compose --profile llm up -d`,
+The script downloads a local GGUF (Qwen3-4B, Q4_K_M) pinned to an exact
+Hugging Face commit revision and verifies its SHA-256 against
+`scripts/llm-model.sha256` before moving it into `models/`; the llama.cpp image
+is likewise pinned to an immutable `@sha256:` digest in `compose.yaml`
+(supply-chain hardening, issue #67). It then starts a llama.cpp server inside
+the NodeDeck Docker network (`docker compose --profile llm up -d`,
 loopback-only), waits for it to become healthy, and prints the assistant panel
 values. NodeDeck then reaches the model at `http://127.0.0.1:8081/v1` with no
-API key — nothing leaves the machine.
+API key — nothing leaves the machine. Verification fails closed: a missing or
+mismatched checksum aborts the setup and the offending file is removed.
 
 Controls: `--no-start` (download only) and `--down` (stop the llm profile).
-Env overrides: `LLM_REPO`, `LLM_FILE`, `LLM_PORT`, `LLM_CTX`, `LLM_IMAGE`.
+Env overrides: `LLM_REPO`, `LLM_FILE`, `LLM_PORT`, `LLM_CTX`, `LLM_IMAGE`,
+`NODEDECK_LLM_MANIFEST` (integrity manifest path; default
+`scripts/llm-model.sha256`). To re-pin after an intentional upstream change,
+bump the revision/sha256 in the manifest and the image digest in
+`compose.yaml` together, then re-run the test gates.
 
 ## Static mode (legacy, browser-only)
 

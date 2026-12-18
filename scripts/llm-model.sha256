@@ -1,0 +1,17 @@
+# NodeDeck integrated-LLM integrity manifest (issue #67).
+# Consumed by scripts/setup-integrated-llm.sh BEFORE the downloaded GGUF is
+# moved into models/ and BEFORE the container is started. Verification is
+# fail-closed: a missing, malformed, or mismatching manifest aborts the setup.
+#
+# Resolved live on this worktree (see PR for commands used):
+#   HF revision   : https://huggingface.co/api/models/Qwen/Qwen3-4B-GGUF  ("sha")
+#   Blob sha256   : https://huggingface.co/api/models/Qwen/Qwen3-4B-GGUF/tree/main/Qwen3-4B-Q4_K_M.gguf  (lfs.oid)
+#
+# Re-pin procedure (intentional upstream change only):
+#   1. Resolve the current HF commit sha from the API above.
+#   2. Resolve the GGUF blob sha256 (lfs.oid) for the chosen quant.
+#   3. Update LLM_MODEL_REVISION + LLM_MODEL_SHA256 here, and bump the
+#      compose.yaml image digest in the same commit; re-run the gates.
+LLM_MODEL_FILE=Qwen3-4B-Q4_K_M.gguf
+LLM_MODEL_REVISION=bc640142c66e1fdd12af0bd68f40445458f3869b
+LLM_MODEL_SHA256=7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5
