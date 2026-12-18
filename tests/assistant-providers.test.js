@@ -333,3 +333,89 @@ describe('assistant providers', () => {
     expect(toolMsg.content).toContain('"urlRedacted":true');
   });
 });
+
+describe('remote disclosure revocation (issue #66)', () => {
+  function openaiEnv(fetchImpl) {
+    const env = withProviders(fetchImpl);
+    env.providers.setSettings({
+      mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x',
+      apiKey: 'sk-1', acceptRemoteDisclosure: true
+    });
+    return env;
+  }
+
+  it('acceptRemoteDisclosure === false clears the persisted acceptance', () => {
+    const env = openaiEnv(fakeFetch(() => jsonResponse({})).impl);
+    expect(env.providers.remoteDisclosure().accepted).toBe(true);
+    env.providers.setSettings({ acceptRemoteDisclosure: false });
+    expect(env.providers.remoteDisclosure().accepted).toBe(false);
+    // The row is deleted outright, not overwritten with a sentinel value.
+    const row = env.db.prepare('SELECT value FROM meta WHERE key = ?')
+      .get('assistant_remote_disclosure');
+    expect(row).toBeUndefined();
+  });
+
+  it('revocation survives a restart and remote requests fail closed', () => {
+    const fetch = fakeFetch(() => jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const env = openaiEnv(fetch.impl);
+    env.providers.revokeRemoteDisclosure();
+
+    // A freshly constructed instance (restart simulation) sees the cleared consent.
+    const reopened = createAssistantProviders({
+      db: env.db, vault: env.vault, fetchImpl: fetch.impl
+    });
+    expect(reopened.remoteDisclosure().accepted).toBe(false);
+    let err;
+    try { reopened.buildAgent(STUB_TOOLS); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(AssistantProviderError);
+    expect(err.code).toBe('REMOTE_DISCLOSURE_REQUIRED');
+    expect(fetch.calls.length).toBe(0); // nothing left the machine
+  });
+
+  it('re-acceptance is required again and restores remote operation', () => {
+    const fetch = fakeFetch(() => jsonResponse({ choices: [{ message: { content: 'ok' } }] }));
+    const env = openaiEnv(fetch.impl);
+    env.providers.revokeRemoteDisclosure();
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).toThrow(/disclosure/);
+    env.providers.setSettings({ acceptRemoteDisclosure: true });
+    expect(env.providers.remoteDisclosure().accepted).toBe(true);
+    const agent = env.providers.buildAgent(STUB_TOOLS);
+    expect(agent).not.toBeNull();
+  });
+
+  it('revokeRemoteDisclosure is idempotent when nothing was accepted', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    const result = env.providers.revokeRemoteDisclosure();
+    expect(result.revoked).toBe(true);
+    expect(result.accepted).toBe(false);
+    expect(env.providers.revokeRemoteDisclosure().accepted).toBe(false);
+  });
+
+  it('rejects non-boolean acceptRemoteDisclosure', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    expect(() => env.providers.setSettings({ acceptRemoteDisclosure: 'yes' }))
+      .toThrow(/acceptRemoteDisclosure must be a boolean/);
+  });
+
+  it('local and disabled modes keep working after revocation', async () => {
+    const fetch = fakeFetch(() => jsonResponse({ message: { role: 'assistant', content: 'local ok' } }));
+    const env = withProviders(fetch.impl);
+    env.providers.setSettings({
+      mode: 'openai', baseUrl: 'https://provider.example/v1', model: 'gpt-x',
+      apiKey: 'sk-1', acceptRemoteDisclosure: true
+    });
+    env.providers.revokeRemoteDisclosure();
+
+    // Ollama (local scope) does not depend on the disclosure at all.
+    env.providers.setSettings({ mode: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'llama3' });
+    const agent = env.providers.buildAgent(STUB_TOOLS);
+    const result = await agent.ask({ message: 'Status?', userRole: 'viewer' });
+    expect(result.reply).toBe('local ok');
+
+    // Disabled mode stays inert; re-enabling openai later still fails closed.
+    env.providers.setSettings({ mode: 'disabled' });
+    expect(env.providers.buildAgent(STUB_TOOLS)).toBeNull();
+    env.providers.setSettings({ mode: 'openai' });
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).toThrow(/REMOTE_DISCLOSURE_REQUIRED|disclosure/);
+  });
+});

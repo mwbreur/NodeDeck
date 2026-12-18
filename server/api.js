@@ -598,9 +598,29 @@ function createApiRouter(deps) {
         }
         if (!allowAdmin()) return;
         const body = await readJsonBody(req, 8192);
+        // Issue #66: revocable remote-disclosure consent. revokeRemoteDisclosure
+        // deletes the persisted acceptance outright; acceptRemoteDisclosure=false
+        // inside setSettings clears it the same way. Remote requests then fail
+        // closed until the disclosure is accepted again. Consent changes are
+        // audited separately from generic settings updates.
         const settings = providers.setSettings(body);
+        if (body.revokeRemoteDisclosure === true) {
+          const disclosure = providers.revokeRemoteDisclosure();
+          audit('assistant.disclosure.revoked', null, { mode: settings.mode });
+          sendJson(res, 200, { settings, revoked: true, disclosure });
+          return;
+        }
         audit('assistant.settings.updated', null, { mode: settings.mode });
-        sendJson(res, 200, settings);
+        if (body.acceptRemoteDisclosure === true) {
+          audit('assistant.disclosure.accepted', null, { mode: settings.mode });
+        } else if (body.acceptRemoteDisclosure === false) {
+          audit('assistant.disclosure.revoked', null, { mode: settings.mode });
+        }
+        const reply = Object.assign({}, settings);
+        if (body.acceptRemoteDisclosure !== undefined || body.revokeRemoteDisclosure !== undefined) {
+          reply.disclosure = providers.remoteDisclosure();
+        }
+        sendJson(res, 200, reply);
         return;
       }
 

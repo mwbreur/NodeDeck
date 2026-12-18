@@ -97,3 +97,29 @@ describe('errorText', () => {
     expect(AP.errorText(null)).toBe('Unknown error');
   });
 });
+
+describe('consent state helpers (#66)', () => {
+  it('consentLine marks remote disclosure REQUIRED until accepted', () => {
+    const line = AP.consentLine({ scope: 'remote', remoteDisclosureAccepted: false });
+    expect(line).toContain('REQUIRED');
+    expect(line).toContain('accepted');
+  });
+  it('consentLine marks an ACCEPTED remote disclosure as revocable', () => {
+    const line = AP.consentLine({ scope: 'remote', remoteDisclosureAccepted: true });
+    expect(line).toContain('ACCEPTED');
+    expect(line).toContain('revoked');
+  });
+  it('consentLine reports local scope without a disclosure demand', () => {
+    expect(AP.consentLine({ scope: 'local' })).toContain('Local scope');
+    expect(AP.consentLine({ scope: null })).toContain('Local scope');
+  });
+  it('canRevokeDisclosure only when remote scope with a live acceptance', () => {
+    expect(AP.canRevokeDisclosure({ scope: 'remote', remoteDisclosureAccepted: true })).toBe(true);
+    expect(AP.canRevokeDisclosure({ scope: 'remote', remoteDisclosureAccepted: false })).toBe(false);
+    expect(AP.canRevokeDisclosure({ scope: 'local', remoteDisclosureAccepted: true })).toBe(false);
+  });
+  it('handles missing status gracefully', () => {
+    expect(AP.consentLine(null)).toBe('');
+    expect(AP.canRevokeDisclosure(null)).toBe(false);
+  });
+});
