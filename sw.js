@@ -2,24 +2,37 @@
  * Strategy: network-first for same-origin static assets (always fresh online),
  * cache fallback when offline. Cross-origin requests (GitHub API, service
  * probes) and no-store requests pass through untouched, so live status is
- * never served from a stale cache. */
+ * never served from a stale cache. Same-origin /api/ GETs are also network-only:
+ * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v2';
+var VERSION = 'nd-v3';
 var CORE = [
   './',
   './index.html',
-  './tokens.css',
-  './style.css',
-  './app.js',
-  './probe.js',
-  './history.js',
-  './sparkline.js',
-  './favicon.js',
-  './palette-upgrade.js',
-  './kiosk.js',
-  './alerts.js',
-  './manifest.webmanifest'
+  './manifest.webmanifest',
+  /* Every asset index.html loads, with its EXACT cache-bust query string:
+   * cache keys are full request URLs, so a bare path never matches. */
+  './tokens.css?v=1',
+  './style.css?v=18',
+  './probe.js?v=2',
+  './history.js?v=1',
+  './sparkline.js?v=1',
+  './favicon.js?v=1',
+  './palette-upgrade.js?v=1',
+  './kiosk.js?v=1',
+  './alerts.js?v=1',
+  './reports.js?v=1',
+  './theme.js?v=2',
+  './notify.js?v=1',
+  './boards.js?v=1',
+  './integrations.js?v=2',
+  './topology-map.js?v=1',
+  './rule-editor.js?v=1',
+  './rules-panel.js?v=1',
+  './metrics-panel.js?v=1',
+  './assistant-panel.js?v=3',
+  './app.js?v=29'
 ];
 
 self.addEventListener('install', function (event) {
@@ -52,6 +65,7 @@ self.addEventListener('fetch', function (event) {
   try { url = new URL(req.url); } catch { return; }
   if (!/^https?:$/.test(url.protocol)) return;     /* skip data:/blob: */
   if (url.origin !== self.location.origin) return; /* don't cache cross-origin (API, probes) */
+  if (url.pathname.startsWith('/api/')) return;    /* network-only, honor no-stale-status header */
   event.respondWith(
     fetch(req).then(function (res) {
       if (res && res.ok) {
