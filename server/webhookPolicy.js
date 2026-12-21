@@ -17,7 +17,9 @@
 //  - Without an allowlist, literal private/loopback/link-local/metadata IP
 //    hosts are rejected at save time, and the resolved addresses of hostnames
 //    are re-checked at delivery time (fail closed: unresolvable or
-//    unparseable addresses count as private).
+//    unparseable addresses count as private). Issue #78: delivery also PINS
+//    the socket to the checked address via a connect-time lookup hook, so a
+//    DNS rebind between check and connect cannot redirect the request.
 //  - Delivery follows no redirects: a 3xx response fails the row instead of
 //    being followed to an unvalidated destination.
 
@@ -109,10 +111,14 @@ function validateWebhookUrl(rawUrl, nowAllowlist = null) {
   return parsed.toString();
 }
 
-// Delivery-time check: resolve the hostname and reject internal addresses
-// unless the administrator allowlisted them. Throws when the destination is
-// not allowed; resolves to the (normalized) URL on success. `deps.lookup`
-// and `deps.allowlist` are injectable for tests.
+// Delivery-time check: resolve the hostname ONCE, reject internal addresses
+// unless the administrator allowlisted them, and return both the parsed URL
+// and the checked address. Issue #78 (DNS-rebinding TOCTOU): the caller must
+// connect to `address`, not re-resolve the hostname — the notifier pins the
+// socket through a lookup hook that only ever returns this pre-checked IP.
+// Allowlisted hostnames are resolved too, so even admin-approved destinations
+// are pinned (fail closed when they do not resolve). `deps.lookup` and
+// `deps.allowlist` are injectable for tests.
 async function resolveAndCheckDestination(urlString, deps = {}) {
   const lookup = deps.lookup || dns.promises.lookup;
   const parsed = new URL(urlString);
@@ -120,7 +126,6 @@ async function resolveAndCheckDestination(urlString, deps = {}) {
   // `== null` (not `=== undefined`): callers such as createNotifier inject
   // `allowlist: null` by default and must still fall back to the env list.
   const allowlist = deps.allowlist == null ? allowlistEntries() : deps.allowlist;
-  if (allowlist.includes(hostname)) return parsed;
 
   let candidates;
   try {
@@ -132,14 +137,17 @@ async function resolveAndCheckDestination(urlString, deps = {}) {
   if (candidates.length === 0) {
     throw new Error('Webhook hostname did not resolve: ' + hostname);
   }
-  // Fail closed on ANY private resolved address (narrow the DNS-rebinding
-  // window; full pinning would require a custom connector).
-  const privateHit = candidates.find((addr) => isPrivateAddress(addr));
-  if (privateHit) {
-    throw new Error('Webhook destination ' + hostname + ' resolves to internal address ' + privateHit +
-      '; set NODEDECK_WEBHOOK_ALLOWLIST to approve it.');
+  // Fail closed on ANY private resolved address unless admin-approved. The
+  // pin address is the first candidate; the connect-time lookup hook only
+  // ever returns it, closing the rebinding window entirely.
+  if (!allowlist.includes(hostname)) {
+    const privateHit = candidates.find((addr) => isPrivateAddress(addr));
+    if (privateHit) {
+      throw new Error('Webhook destination ' + hostname + ' resolves to internal address ' + privateHit +
+        '; set NODEDECK_WEBHOOK_ALLOWLIST to approve it.');
+    }
   }
-  return parsed;
+  return { url: parsed, address: candidates[0] };
 }
 
 module.exports = {

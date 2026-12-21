@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import { openDatabase, runMigrations, MIGRATIONS } from '../server/db';
 import { createOutbox } from '../server/outbox';
 import { createNotifier } from '../server/notifier';
@@ -35,8 +36,9 @@ function withNotifier(notifierOverrides = {}) {
   const outbox = createOutbox({ db, audit, now: () => clock });
   const logged = [];
   const logger = { info: (line) => logged.push(line) };
-  // Issue #44: webhook delivery resolves hostnames before fetching; default
-  // the injected lookup to a public address so tests never hit real DNS.
+  // Issue #44/#78: webhook delivery resolves and pins the destination once;
+  // default the injected lookup to a public address so tests never hit real
+  // DNS. Webhook-delivery tests override it toward a local test server.
   const notifier = createNotifier({
     outbox, audit, logger,
     dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
@@ -89,38 +91,57 @@ describe('notifier dispatch (#30)', () => {
     expect(detail).toMatchObject({ outboxId: id, ruleId: env.ruleId, attempt: 1, outcome: 'delivered' });
   });
 
-  it('webhook channel POSTs JSON through the injected fetch implementation', async () => {
-    let seen = null;
+  it('webhook channel POSTs JSON to the pinned checked address with Host from the original URL', async () => {
+    const seen = [];
+    const server = createServer((req, res) => {
+      let buf = '';
+      req.on('data', (chunk) => { buf += chunk; });
+      req.on('end', () => {
+        seen.push({ method: req.method, url: req.url, headers: req.headers, body: buf });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{}');
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
     const env = withNotifier({
-      fetchImpl: async (url, options) => {
-        seen = { url, options };
-        return { ok: true, status: 200 };
-      }
+      webhookAllowlist: ['hooks.example.test'],
+      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }]
     });
     env.outbox.enqueue({
       firingId: env.firingId,
       ruleId: env.ruleId,
       channel: 'webhook',
-      payload: { url: 'https://hooks.example.test/alert', body: { ruleName: 'nas-down' } }
+      payload: { url: `http://hooks.example.test:${port}/alert`, body: { ruleName: 'nas-down' } }
     });
     const result = await env.notifier.dispatchOnce();
     expect(result).toEqual({ scanned: 1, delivered: 1, failed: 0 });
-    expect(seen.url).toBe('https://hooks.example.test/alert');
-    expect(seen.options.method).toBe('POST');
-    expect(seen.options.headers['content-type']).toBe('application/json');
-    expect(JSON.parse(seen.options.body).ruleName).toBe('nas-down');
+    expect(seen).toHaveLength(1);
+    expect(seen[0].method).toBe('POST');
+    expect(seen[0].url).toBe('/alert');
+    expect(seen[0].headers['content-type']).toBe('application/json');
+    expect(seen[0].headers.host).toContain('hooks.example.test'); // Host kept from the original URL
+    expect(JSON.parse(seen[0].body).ruleName).toBe('nas-down');
     expect(env.outbox.listRecent(10)[0].status).toBe('delivered');
+    server.close();
   });
 
   it('non-ok webhook response fails the row with backoff and a failed audit', async () => {
+    const server = createServer((req, res) => {
+      res.writeHead(500);
+      res.end('boom');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
     const env = withNotifier({
-      fetchImpl: async () => ({ ok: false, status: 500 })
+      webhookAllowlist: ['hooks.example.test'],
+      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }]
     });
     const { id } = env.outbox.enqueue({
       firingId: env.firingId,
       ruleId: env.ruleId,
       channel: 'webhook',
-      payload: { url: 'https://hooks.example.test/alert', body: {} }
+      payload: { url: `http://hooks.example.test:${port}/alert`, body: {} }
     });
     const result = await env.notifier.dispatchOnce();
     expect(result).toEqual({ scanned: 1, delivered: 0, failed: 1 });
@@ -131,6 +152,7 @@ describe('notifier dispatch (#30)', () => {
     expect(new Date(row.next_attempt_at).getTime()).toBe(BASE_MS + 1000);
     const detail = JSON.parse(env.auditRows()[0].detail);
     expect(detail).toMatchObject({ outcome: 'failed', status: 'pending', attempt: 1 });
+    server.close();
   });
 
   it('non-http webhook URL is refused per row', async () => {
@@ -146,24 +168,17 @@ describe('notifier dispatch (#30)', () => {
     expect(env.rowById(id).last_error).toContain('Webhook URL must be http(s)');
   });
 
-  it('webhook without any fetch implementation fails the row with an audit trail', async () => {
-    const env = withNotifier({ fetchImpl: null });
+  it('an unresolvable webhook hostname fails the row with an audit trail (fail closed)', async () => {
+    const env = withNotifier({ dnsLookup: async () => { throw new Error('NXDOMAIN'); } });
     const { id } = env.outbox.enqueue({
       firingId: env.firingId,
       ruleId: env.ruleId,
       channel: 'webhook',
       payload: { url: 'https://hooks.example.test/alert', body: {} }
     });
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = undefined; // force the "no implementation" branch
-    let result;
-    try {
-      result = await env.notifier.dispatchOnce();
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
+    const result = await env.notifier.dispatchOnce();
     expect(result).toEqual({ scanned: 1, delivered: 0, failed: 1 });
-    expect(env.rowById(id).last_error).toContain('No fetch implementation available');
+    expect(env.rowById(id).last_error).toContain('did not resolve');
     const detail = JSON.parse(env.auditRows()[0].detail);
     expect(detail).toMatchObject({ outcome: 'failed', status: 'pending', attempt: 1 });
   });

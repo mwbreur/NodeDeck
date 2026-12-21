@@ -410,7 +410,34 @@ describe('audit events', () => {
     expect(actions).toContain('proposal_previewed');
     expect(actions).toContain('confirmation_minted');
     expect(actions).toContain('proposal_applied');
-    const serialized = rows.map((row) => String(row.detail)).join('\n');
+    const serialized = rows.map((row) => String(row.detail)).join('\\n');
     expect(serialized).not.toContain(approval.token);
+  });
+});
+
+describe('issue #78: apply is admin-gated (defense in depth)', () => {
+  it('rejects a non-admin caller when role is supplied, leaving the token usable for admin', async () => {
+    const env = makeEnv();
+    const p = env.proposals.preview({ cidr: ALLOWLIST_CIDR, found: [host('192.168.1.5', [80])] });
+    const approval = env.proposals.approve({ proposalHash: p.proposalHash, actor: ACTOR });
+    await expect(env.proposals.apply({
+      proposalHash: p.proposalHash, confirmToken: approval.token, actor: ACTOR, role: 'operator'
+    })).rejects.toMatchObject({ code: 'ADMIN_REQUIRED', status: 403 });
+    // The rejected attempt must not consume the confirmation token.
+    expect(env.persister.calls).toHaveLength(0);
+    const result = await env.proposals.apply({
+      proposalHash: p.proposalHash, confirmToken: approval.token, actor: ACTOR, role: 'admin'
+    });
+    expect(result.applied).toBe(true);
+  });
+
+  it('omitting role keeps legacy callers working (API layer enforces admin)', async () => {
+    const env = makeEnv();
+    const p = env.proposals.preview({ cidr: ALLOWLIST_CIDR, found: [host('192.168.1.5', [80])] });
+    const approval = env.proposals.approve({ proposalHash: p.proposalHash, actor: ACTOR });
+    const result = await env.proposals.apply({
+      proposalHash: p.proposalHash, confirmToken: approval.token, actor: ACTOR
+    });
+    expect(result.applied).toBe(true);
   });
 });

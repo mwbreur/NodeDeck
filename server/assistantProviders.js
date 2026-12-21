@@ -112,6 +112,21 @@ function isLoopbackBaseUrl(raw) {
   }
 }
 
+// Issue #78: privacy scope must reflect where data ACTUALLY goes, not which
+// mode label the operator picked. A mode-based scope let Ollama mode claim
+// 'local' (redaction bypassed) even when baseUrl points off-host. Scope is
+// therefore derived from the endpoint itself: loopback literals stay local;
+// anything else — including private-range or hostname targets — is remote
+// (redacted, disclosure-gated). Fail closed on unparseable URLs.
+function endpointScope(rawBaseUrl) {
+  try {
+    const parsed = new URL(rawBaseUrl);
+    return LOOPBACK_HOSTS.includes(parsed.hostname) ? 'local' : 'remote';
+  } catch {
+    return 'remote'; // fail closed
+  }
+}
+
 function normalizeModel(raw) {
   if (typeof raw !== 'string' || raw.trim().length === 0) {
     throw new AssistantProviderError('INVALID_MODEL', 'model must be a non-empty string.');
@@ -303,7 +318,9 @@ function createAssistantProviders(options = {}) {
   // Ollama: POST {baseUrl}/api/chat, non-streaming chat completion.
   function ollamaProvider(settings) {
     return {
-      scope: 'local',
+      // Issue #78: scope from the endpoint, not the mode label — an off-host
+      // "ollama" baseUrl is remote traffic and gets redaction + disclosure gate.
+      scope: endpointScope(settings.baseUrl),
       async complete(messages, options = {}) {
         const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/api/chat', {
           method: 'POST',
@@ -330,7 +347,8 @@ function createAssistantProviders(options = {}) {
   // OpenAI-compatible: POST {baseUrl}/chat/completions with the vault-held key.
   function openaiProvider(settings) {
     return {
-      scope: 'remote',
+      // Issue #78: same endpoint-derived rule; a loopback target is local.
+      scope: endpointScope(settings.baseUrl),
       async complete(messages, options = {}) {
         const apiKey = vault.decrypt(API_KEY_VAULT_NAME); // internal only, never routed
         const res = await fetchWithTimeout(fetchImpl, settings.baseUrl + '/chat/completions', {
@@ -459,11 +477,14 @@ function createAssistantProviders(options = {}) {
   // Issue #63: describe the remote-disclosure posture for the operator/UI.
   function remoteDisclosure() {
     const settings = getSettings();
-    const remote = settings.mode === 'openai';
+    if (settings.mode === 'disabled') {
+      return { remote: false, scope: null, accepted: disclosureAccepted(), categories: REMOTE_DISCLOSURE_CATEGORIES };
+    }
+    // Issue #78: disclosure posture follows the endpoint, not the mode.
+    const local = endpointScope(settings.baseUrl) === 'local';
     return {
-      remote,
-      scope: remote ? 'remote'
-        : (settings.mode === 'ollama' || settings.mode === 'integrated') ? 'local' : null,
+      remote: !local,
+      scope: local ? 'local' : 'remote',
       accepted: disclosureAccepted(),
       categories: REMOTE_DISCLOSURE_CATEGORIES
     };
@@ -477,8 +498,8 @@ function createAssistantProviders(options = {}) {
       model: settings.model,
       baseUrl: settings.baseUrl,
       apiKeyConfigured: settings.apiKeyConfigured,
-      scope: settings.mode === 'openai' ? 'remote'
-        : (settings.mode === 'ollama' || settings.mode === 'integrated') ? 'local' : null,
+      // Issue #78: endpoint-derived scope; null only when disabled.
+      scope: settings.mode === 'disabled' ? null : endpointScope(settings.baseUrl),
       remoteDisclosureAccepted: disclosureAccepted()
     };
   }
