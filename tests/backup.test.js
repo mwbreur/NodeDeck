@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -20,6 +20,7 @@ const { DatabaseSync } = require('node:sqlite');
 const {
   BackupError,
   createBackup,
+  importBackupFile,
   listBackups,
   pruneBackups,
   validateBackup,
@@ -27,6 +28,7 @@ const {
   restoreBackup,
   createScheduledBackups
 } = require('../server/backup.js');
+const { probeMonitor } = require('../server/backup.js');
 
 const cleanupDirs = [];
 const cleanupDbs = [];
@@ -228,8 +230,11 @@ describe('validation refusals', () => {
     const bare = new DatabaseSync(barePath);
     bare.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
     bare.close();
+    // Issue #79: checksums are mandatory now — stamp the real sha so validation
+    // reaches the schema check instead of tripping CHECKSUM_REQUIRED first.
+    const bareSha = crypto.createHash('sha256').update(readFileSync(barePath)).digest('hex');
     expect(() => validateBackup(barePath,
-      { format: 'nodedeck-backup', manifestVersion: 1 }, { currentSchemaVersion: 1 }))
+      { format: 'nodedeck-backup', manifestVersion: 1, sha256: bareSha }, { currentSchemaVersion: 1 }))
       .toThrow(/no schema_migrations version/i);
   });
 
@@ -269,7 +274,7 @@ describe('retention pruning', () => {
 });
 
 describe('secrets bundling and key guard', () => {
-  it('bundles agent/config.json as-is and prunes it with the backup set', () => {
+  it('bundles agent/config.json as-is and prunes it with the backup set', async () => {
     const source = openTemp();
     seedData(source.db);
     const agentConfig = join(tempDir('nodedeck-agent-'), 'config.json');
@@ -283,9 +288,19 @@ describe('secrets bundling and key guard', () => {
     // The blob travels as-is — still encrypted, key stays external.
     expect(JSON.parse(readFileSync(sidecar, 'utf8')).integrations.docker.token).toBe('encrypted-blob');
 
-    const deleted = pruneBackups(backupsDir, 0);
-    expect(deleted).toEqual([manifest.dbFile]);
+    // Issue #79: keep must be >= 1 — prune ONE oldest backup (with its sidecar),
+    // never the whole set. keep=0 is refused separately below.
+    const first = manifest;
+    await sleep(2);
+    const second = createBackup(source.db, { destDir: backupsDir });
+    const secondSidecar = join(backupsDir, second.secretsFile);
+    expect(existsSync(secondSidecar)).toBe(true);
+    const deleted = pruneBackups(backupsDir, 1);
+    expect(deleted).toEqual([first.dbFile]);
     expect(existsSync(sidecar)).toBe(false);
+    expect(existsSync(join(backupsDir, first.dbFile))).toBe(false);
+    expect(existsSync(secondSidecar)).toBe(true);
+    expect(existsSync(join(backupsDir, second.dbFile))).toBe(true);
   });
 
   it('assertSecretsAvailable refuses loudly without the key, honours key or explicit allowance', () => {
@@ -475,5 +490,249 @@ describe('HTTP backup API roundtrip', () => {
         await new Promise((resolve) => child.once('exit', resolve));
       }
     }
+  });
+});
+// ---------------------------------------------------------------------------
+// Issue #79 regression coverage: fail-closed checksums, keep >= 1, the
+// automatic pre-restore snapshot and the live-instance guard.
+const backupScript = fileURLToPath(new URL('../scripts/backup.js', import.meta.url));
+const restoreScript = fileURLToPath(new URL('../scripts/restore.js', import.meta.url));
+
+async function listenOnEphemeralPort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return { server, port: server.address().port };
+}
+
+async function closedEphemeralPort() {
+  const { server, port } = await listenOnEphemeralPort();
+  await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  return port;
+}
+
+function runScript(scriptPath, args, env) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [scriptPath, ...args], { env: { ...process.env, ...env } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('exit', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+describe('issue #79: fail-closed checksums', () => {
+  it('validateBackup refuses manifests with no sha256 or a malformed one', () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-sha-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    const dbPath = join(backupsDir, manifest.dbFile);
+
+    const noSha = Object.assign({}, manifest);
+    delete noSha.sha256;
+    let missing;
+    try { validateBackup(dbPath, noSha, { currentSchemaVersion: 9 }); } catch (error) { missing = error; }
+    expect(missing).toBeInstanceOf(BackupError);
+    expect(missing.code).toBe('CHECKSUM_REQUIRED');
+
+    const malformed = Object.assign({}, manifest, { sha256: 'not-a-checksum' });
+    let bad;
+    try { validateBackup(dbPath, malformed, { currentSchemaVersion: 9 }); } catch (error) { bad = error; }
+    expect(bad).toBeInstanceOf(BackupError);
+    expect(bad.code).toBe('CHECKSUM_REQUIRED');
+  });
+
+  it('scripts/restore.js refuses a checksum-less backup and touches nothing', async () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-cli-sha-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    // Checksum-less COPY of the snapshot — originals stay intact.
+    const strippedDir = tempDir('nodedeck-79-stripped-');
+    copyFileSync(join(backupsDir, manifest.dbFile), join(strippedDir, 'snap.db'));
+    const bare = Object.assign({}, manifest, { dbFile: 'snap.db' });
+    delete bare.sha256;
+    writeFileSync(join(strippedDir, 'snap.json'), JSON.stringify(bare));
+
+    const monitorPort = await closedEphemeralPort();
+    const dataDir = tempDir('nodedeck-79-sha-target-');
+    const result = await runScript(restoreScript, [join(strippedDir, 'snap.db'), '--data-dir', dataDir], { NODEDECK_MONITOR_PORT: String(monitorPort) });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/sha256|checksum/i);
+    // Refused before the swap: no database was written into the target dir.
+    expect(existsSync(join(dataDir, 'nodedeck.db'))).toBe(false);
+  });
+
+  it('importBackupFile still adopts uploads and refuses garbage without orphans', () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-import-src-');
+    const destDir = tempDir('nodedeck-79-import-dest-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    const adopted = importBackupFile({
+      sourcePath: join(backupsDir, manifest.dbFile),
+      destDir,
+      appVersion: 'test',
+      currentSchemaVersion: 9
+    });
+    expect(adopted.schemaVersion).toBe(9);
+    expect(adopted.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const garbageDir = tempDir('nodedeck-79-garbage-');
+    writeFileSync(join(garbageDir, 'garbage.db'), Buffer.from('not a database'));
+    expect(() => importBackupFile({ sourcePath: join(garbageDir, 'garbage.db'), destDir, currentSchemaVersion: 9 })).toThrow();
+    expect(listBackups(destDir)).toHaveLength(1); // only the adopted backup remains
+  });
+});
+
+describe('issue #79: keep >= 1', () => {
+  it('pruneBackups rejects keep < 1 / non-integers and deletes nothing', () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-keep-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    for (const bad of [0, -1, 1.5, NaN, undefined, 'abc']) {
+      let error;
+      try { pruneBackups(backupsDir, bad); } catch (caught) { error = caught; }
+      expect(error).toBeInstanceOf(BackupError);
+      expect(error.code).toBe('KEEP_INVALID');
+    }
+    // The refused prunes changed nothing — the snapshot survives.
+    expect(existsSync(join(backupsDir, manifest.dbFile))).toBe(true);
+    expect(listBackups(backupsDir)).toHaveLength(1);
+  });
+
+  it('scripts/backup.js rejects --keep 0 before creating or pruning anything', async () => {
+    const dataDir = tempDir('nodedeck-79-cli-keep-');
+    const result = await runScript(backupScript, ['--keep', '0'], { NODEDECK_DATA_DIR: dataDir });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/--keep must be an integer >= 1/);
+    expect(listBackups(join(dataDir, 'backups'))).toHaveLength(0);
+  });
+
+  it('scripts/backup.js accepts --keep 1 and keeps the fresh snapshot', async () => {
+    const dataDir = tempDir('nodedeck-79-cli-keep-ok-');
+    const result = await runScript(backupScript, ['--keep', '1'], { NODEDECK_DATA_DIR: dataDir });
+    expect(result.code).toBe(0);
+    expect(listBackups(join(dataDir, 'backups'))).toHaveLength(1);
+  });
+});
+
+describe('issue #79: pre-restore snapshot', () => {
+  it('snapshots the existing DB before overwriting; old data stays recoverable', () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-prerestore-backups-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+
+    const targetDir = tempDir('nodedeck-79-prerestore-target-');
+    const existing = openDatabase(targetDir);
+    runMigrations(existing, MIGRATIONS);
+    createStore(existing).replaceServices(validateServices([
+      { id: 'old', name: 'Old service', url: 'http://old.local/', intervalMs: 60000 }
+    ]));
+    existing.close();
+
+    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 9 });
+    const summary = restoreBackup({ dbPath: join(backupsDir, manifest.dbFile), manifest: validated, dataDir: targetDir });
+    expect(summary.preRestore).toBeTruthy();
+    expect(summary.preRestore.method).toBe('vacuum');
+
+    // The snapshot preserves the pre-restore state ('old' service).
+    const snap = new DatabaseSync(join(summary.preRestore.backupDir, summary.preRestore.dbFile), { readOnly: true });
+    expect(createStore(snap).listServices().map((s) => s.id)).toEqual(['old']);
+    snap.close();
+
+    // The target now carries the restored data.
+    const restored = openDatabase(targetDir);
+    expect(createStore(restored).listServices().map((s) => s.id)).toEqual(['nas', 'router']);
+    restored.close();
+  });
+
+  it('reports preRestore null on a fresh install (nothing to preserve)', () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-fresh-backups-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    const targetDir = tempDir('nodedeck-79-fresh-target-');
+    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 9 });
+    const summary = restoreBackup({ dbPath: join(backupsDir, manifest.dbFile), manifest: validated, dataDir: targetDir });
+    expect(summary.preRestore).toBe(null);
+  });
+});
+
+describe('issue #79: live-instance guard', () => {
+  it('probeMonitor detects a listening monitor and closed ports as dead', async () => {
+    const { server, port } = await listenOnEphemeralPort();
+    try {
+      const probe = await probeMonitor({ port });
+      expect(probe.live).toBe(true);
+      expect(probe.port).toBe(port);
+    } finally {
+      server.close();
+    }
+    const dead = await closedEphemeralPort();
+    const off = await probeMonitor({ port: dead });
+    expect(off.live).toBe(false);
+  });
+
+  it('scripts/restore.js refuses while the monitor listens, leaving the target byte-identical', async () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-guard-backups-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    const dbPath = join(backupsDir, manifest.dbFile);
+
+    const targetDir = tempDir('nodedeck-79-guard-target-');
+    const existing = new DatabaseSync(join(targetDir, 'nodedeck.db'));
+    runMigrations(existing, MIGRATIONS);
+    existing.close();
+    const beforeBytes = readFileSync(join(targetDir, 'nodedeck.db'));
+
+    const { server, port } = await listenOnEphemeralPort();
+    try {
+      const result = await runScript(restoreScript, [dbPath, '--data-dir', targetDir], { NODEDECK_MONITOR_PORT: String(port) });
+      expect(result.code).toBe(1);
+      expect(result.stderr).toMatch(/appears to be listening/);
+    } finally {
+      server.close();
+    }
+    // Refusal happens before any swap — the live DB is untouched.
+    expect(readFileSync(join(targetDir, 'nodedeck.db')).equals(beforeBytes)).toBe(true);
+    expect(existsSync(join(targetDir, 'nodedeck.db.restore-tmp'))).toBe(false);
+  });
+
+  it('scripts/restore.js succeeds against a stopped instance and snapshots first', async () => {
+    const source = openTemp();
+    seedData(source.db);
+    const backupsDir = tempDir('nodedeck-79-stop-backups-');
+    const manifest = createBackup(source.db, { destDir: backupsDir });
+    const dbPath = join(backupsDir, manifest.dbFile);
+
+    const targetDir = tempDir('nodedeck-79-stop-target-');
+    const existing = new DatabaseSync(join(targetDir, 'nodedeck.db'));
+    runMigrations(existing, MIGRATIONS);
+    createStore(existing).replaceServices(validateServices([
+      { id: 'old', name: 'Old service', url: 'http://old.local/', intervalMs: 60000 }
+    ]));
+    existing.close();
+
+    const monitorPort = await closedEphemeralPort();
+    const result = await runScript(restoreScript, [dbPath, '--data-dir', targetDir], { NODEDECK_MONITOR_PORT: String(monitorPort) });
+    expect(result.code).toBe(0);
+    const summary = JSON.parse(result.stdout.slice(0, result.stdout.indexOf('restored into')).trim());
+    expect(summary.preRestore).toBeTruthy();
+
+    // Pre-restore snapshot holds the overwritten ('old') state; target has new data.
+    const snap = new DatabaseSync(join(summary.preRestore.backupDir, summary.preRestore.dbFile), { readOnly: true });
+    expect(createStore(snap).listServices().map((s) => s.id)).toEqual(['old']);
+    snap.close();
+    const restored = openDatabase(targetDir);
+    expect(createStore(restored).listServices().map((s) => s.id)).toEqual(['nas', 'router']);
+    restored.close();
   });
 });
