@@ -18,6 +18,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Static docs/compose/Dockerfile consistency (docs/RELEASE.md policy of
+      # record): dependency-free, so it runs before the toolchain install.
+      - name: Documentation consistency check
+        run: node scripts/check-docs.js
+
       - run: npm ci
 
       # Issue #38 supply-chain policy: HIGH/CRITICAL npm advisories block CI.

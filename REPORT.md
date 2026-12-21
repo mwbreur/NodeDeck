@@ -1,5 +1,9 @@
 # NodeDeck Review Report — 2026-12-09
 
+> **Historical snapshot (2026-12-09).** This document records a one-time code
+> review and is no longer a current status page — the repository has moved on
+> since. For the present platform view see README.md and docs/.
+
 Full code review, issues/PR run-through, and what was changed. Repo: github.com/mwbreur/NodeDeck (main).
 
 ## Project state

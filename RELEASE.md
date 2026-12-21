@@ -3,6 +3,8 @@
 This document defines how NodeDeck container releases are cut, verified, and
 rolled back. It complements `.github/workflows/release.yml` and
 `scripts/release-gate.js`.
+rolled back. It complements `.github/workflows/release.yml` and
+`scripts/release-gate.js`; the supply-chain policy of record is docs/RELEASE.md.
 
 ## Supported architectures
 
@@ -15,10 +17,11 @@ The image runs as the non-root `node` user with a built-in `HEALTHCHECK`
 (`GET /api/v1/health`), both asserted statically by `scripts/release-gate.js`
 and exercised at runtime by the compose quick-start in `ci.yml`.
 
-Base image policy: the Dockerfile `FROM` line must be pinned to an exact tag
-(currently `node:22.24.0-alpine`) or a digest. Floating tags (`latest`,
-major-only like `node:22-alpine`) are rejected by the release gate. Bump the
-pin deliberately in a PR; the bump itself goes through full CI.
+Base image policy (policy of record: docs/RELEASE.md §2): the Dockerfile
+`FROM` line pins `node:22.24.0-alpine` **and** its manifest-list digest. The
+gates accept an exact pinned tag or a digest and reject floating tags
+(`latest`, bare majors). Bump the pin deliberately in a PR; the bump itself
+goes through full CI.
 
 ## Versioning & reproducible tags
 
@@ -31,7 +34,7 @@ pin deliberately in a PR; the bump itself goes through full CI.
 - Published images: `ghcr.io/<owner>/nodedeck:<tag>` plus `:latest` for `v*`
   tags. Manual dispatch (no tag) produces a pre-release tag `sha-<short-sha>`.
 - Reproducibility inputs: pinned base image, `npm ci` lockfile installs, GHA
-  build cache, action versions pinned (`@v3`/`@v4`/`@v5`/`@0.28.0`), and the
+  build cache, GitHub Actions pinned to commit SHAs (docs/RELEASE.md §1), and the
   SBOM artifact attached to every run so the exact dependency set is auditable.
 
 ## Cutting a release (procedure)
