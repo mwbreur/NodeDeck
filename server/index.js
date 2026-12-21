@@ -62,7 +62,12 @@ const PORT = Number(process.env.PORT || 8097);
 const HOST = process.env.HOST || '127.0.0.1';
 const VERSION = process.env.npm_package_version || require('../package.json').version;
 const BACKUP_DIR = process.env.NODEDECK_BACKUP_DIR || path.join(DATA_DIR, 'backups');
+// Issue #79 fail closed: keep < 1 would prune every snapshot including fresh ones.
 const BACKUP_KEEP = Number(process.env.NODEDECK_BACKUP_KEEP || 7);
+if (!Number.isInteger(BACKUP_KEEP) || BACKUP_KEEP < 1) {
+  console.error('NODEDECK_BACKUP_KEEP must be an integer >= 1 (got ' + JSON.stringify(process.env.NODEDECK_BACKUP_KEEP || null) + ')');
+  process.exit(1);
+}
 const BACKUP_INTERVAL_MS = Number(process.env.NODEDECK_BACKUP_INTERVAL_MS || 0);
 // Issue #16: session lifetime, kiosk (read-only) mode, vault encryption key.
 const SESSION_TTL_MS = Number(process.env.NODEDECK_SESSION_TTL_MS || 43_200_000);

@@ -16,6 +16,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const net = require('node:net');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { getSchemaVersion, DB_FILENAME } = require('./db');
@@ -23,6 +24,7 @@ const { getSchemaVersion, DB_FILENAME } = require('./db');
 const BACKUP_FORMAT = 'nodedeck-backup';
 const MANIFEST_VERSION = 1;
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024; // ~64 MiB upload cap
+const DEFAULT_MONITOR_PORT = 8097; // NodeDeck monitor default (server/index.js)
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 // Typed errors so callers (CLI, API) can map codes to exit statuses/messages.
@@ -143,15 +145,23 @@ function importBackupFile(options) {
   const stem = uniqueStem(destDir, 'nodedeck-import');
   const dbPath = path.join(destDir, stem + '.db');
   fs.copyFileSync(sourcePath, dbPath);
+  // Issue #79: checksums are mandatory — stamp the adoption manifest from the
+  // copied bytes BEFORE validation so validateBackup binds a real checksum
+  // instead of seeing an empty sha field (which would now refuse).
+  const stat = fs.statSync(dbPath);
   let validated;
   try {
-    validated = validateBackup(dbPath, { format: BACKUP_FORMAT, manifestVersion: MANIFEST_VERSION }, { currentSchemaVersion });
+    validated = validateBackup(dbPath, {
+      format: BACKUP_FORMAT,
+      manifestVersion: MANIFEST_VERSION,
+      sha256: sha256OfFile(dbPath),
+      sizeBytes: stat.size
+    }, { currentSchemaVersion });
   } catch (error) {
     // Never leave an orphan snapshot behind when adoption is refused.
     try { fs.unlinkSync(dbPath); } catch { /* best effort */ }
     throw error;
   }
-  const stat = fs.statSync(dbPath);
   const manifest = {
     format: BACKUP_FORMAT,
     manifestVersion: MANIFEST_VERSION,
@@ -196,8 +206,16 @@ function listBackups(destDir) {
 
 // Delete the oldest backups beyond `keep` (snapshot, manifest, secret sidecar
 // and extras all go together). Returns the deleted snapshot file names.
+// Issue #79: keep must be an integer >= 1 — fail closed. The old
+// `Math.max(0, Number(keep) || 0)` silently treated 0/NaN/garbage as "delete
+// everything", including the snapshot that was just created.
 function pruneBackups(destDir, keep) {
-  const count = Math.max(0, Number(keep) || 0);
+  const count = Number(keep);
+  if (!Number.isInteger(count) || count < 1) {
+    throw new BackupError('KEEP_INVALID',
+      'keep must be an integer >= 1 (got ' + JSON.stringify(keep === undefined ? null : keep) +
+      ') — refusing to prune: a keep below 1 would delete every snapshot, including the one just created');
+  }
   const backups = listBackups(destDir);
   const deleted = [];
   for (const backup of backups.slice(count)) {
@@ -218,6 +236,7 @@ function pruneBackups(destDir, keep) {
 // - FORMAT_MISMATCH: not a nodedeck-backup manifest / wrong manifestVersion
 // - MISSING_FILE: snapshot absent
 // - CHECKSUM_MISMATCH / SIZE_MISMATCH: sha256 or size differs from manifest
+// - CHECKSUM_REQUIRED (issue #79, fail closed): manifest carries no usable sha256
 // - INTEGRITY_FAILED: PRAGMA integrity_check fails or the file will not open
 // - SCHEMA_MISSING: snapshot carries no schema_migrations version
 // - SCHEMA_TOO_NEW: snapshot schema is newer than this app supports (the
@@ -231,8 +250,13 @@ function validateBackup(dbPath, manifest, options) {
   if (!fs.existsSync(dbPath)) {
     throw new BackupError('MISSING_FILE', 'Backup file not found: ' + dbPath);
   }
+  const declaredSha = manifest.sha256;
+  if (typeof declaredSha !== 'string' || !/^[0-9a-f]{64}$/.test(declaredSha)) {
+    throw new BackupError('CHECKSUM_REQUIRED',
+      'Backup manifest for ' + dbPath + ' carries no valid sha256 checksum — refusing to accept or restore it without one (fail closed)');
+  }
   const actualSha = sha256OfFile(dbPath);
-  if (manifest.sha256 && actualSha !== manifest.sha256) {
+  if (actualSha !== declaredSha) {
     throw new BackupError('CHECKSUM_MISMATCH',
       'SHA-256 mismatch for ' + dbPath + ': expected ' + manifest.sha256 + ', got ' + actualSha);
   }
@@ -270,11 +294,94 @@ function assertSecretsAvailable(manifest, options) {
 
 // Atomic restore: copy the snapshot over <dataDir>/nodedeck.db via a temp file
 // and rename, removing stale WAL sidecars. The caller MUST have paused writers
-// (scheduler.stop()) first; the running process keeps its original file handle
-// until restarted, so restart the instance after an in-place restore.
+// Issue #79: before overwriting nodedeck.db, the CURRENT database is snapshotted
+// so a bad restore can always be undone. The snapshot lands in <backupDir>
+// (default <dataDir>/backups) as a regular nodedeck-prefixed set that
+// listBackups/prune see and scripts/restore.js can re-restore from. A read-only
+// VACUUM INTO gives the consistent copy; if the live DB refuses one (WAL
+// sidecars against a running writer), the raw bytes are copied as a best-effort
+// fallback — never silently skipped. Returns null when there is nothing to
+// preserve yet (fresh install).
+function preRestoreSnapshot(dataDir, options) {
+  const opts = options || {};
+  const target = path.join(dataDir, DB_FILENAME);
+  if (!fs.existsSync(target)) return null;
+  const backupDir = opts.backupDir || path.join(dataDir, 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stem = uniqueStem(backupDir, 'nodedeck-prerestore');
+  const dest = path.join(backupDir, stem + '.db');
+  let method = 'vacuum';
+  try {
+    const db = new DatabaseSync(target, { readOnly: true });
+    try {
+      db.prepare('VACUUM INTO ?').run(dest);
+    } finally {
+      try { db.close(); } catch { /* best effort */ }
+    }
+  } catch {
+    // Live WAL / unreadable main file can refuse a read-only VACUUM — still
+    // save the bytes as-is so the pre-restore state is not lost silently.
+    method = 'raw-copy';
+    fs.copyFileSync(target, dest);
+  }
+  const snapStat = fs.statSync(dest);
+  let schemaVersion = null;
+  try { schemaVersion = inspectSnapshot(dest); } catch { /* unknown on raw-copy fallback */ }
+  const manifest = {
+    format: BACKUP_FORMAT,
+    manifestVersion: MANIFEST_VERSION,
+    appVersion: opts.appVersion || '',
+    schemaVersion,
+    createdAt: new Date().toISOString(),
+    dbFile: stem + '.db',
+    sha256: sha256OfFile(dest),
+    sizeBytes: snapStat.size,
+    nodeVersion: process.version,
+    secretsIncluded: false,
+    preRestore: true
+  };
+  fs.writeFileSync(path.join(backupDir, stem + '.json'), JSON.stringify(manifest, null, 2) + '\n');
+  return { dbFile: stem + '.db', manifestFile: stem + '.json', method, backupDir };
+}
+
+// Issue #79 live-instance guard: a TCP connect probe against the monitor port
+// detects an actively running instance. Writers hold the SQLite handle; renaming
+// over it orphans that handle and can corrupt state. Connection refused means
+// definitively nothing listens; anything ambiguous (timeout/other errors) is
+// treated as live — fail closed.
+function probeMonitor(options) {
+  const opts = options || {};
+  const port = Number(opts.port || process.env.NODEDECK_MONITOR_PORT || DEFAULT_MONITOR_PORT);
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: '127.0.0.1', port });
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      try { socket.destroy(); } catch { /* best effort */ }
+      resolve(result);
+    };
+    socket.setTimeout(Number(opts.timeoutMs) || 2000);
+    socket.once('connect', () => finish({ live: true, port, detail: 'connection accepted' }));
+    socket.once('timeout', () => finish({ live: true, port, detail: 'probe timed out — refusing conservatively' }));
+    socket.once('error', (error) => {
+      if (error.code === 'ECONNREFUSED' || error.code === 'EHOSTUNREACH' || error.code === 'ENOTCONN') {
+        finish({ live: false, port, detail: error.code });
+      } else {
+        finish({ live: true, port, detail: error.code || String(error.message) });
+      }
+    });
+  });
+}
+
+// Atomic restore: copy the snapshot over <dataDir>/nodedeck.db via a temp file
+// and rename, removing stale WAL sidecars. The caller MUST have paused writers
+// Issue #79: the current DB is snapshotted first (preRestoreSnapshot) so the
+// overwrite is always undoable; preRestore reports where it landed (or null).
 function restoreBackup(options) {
   const { dbPath, manifest, dataDir } = options || {};
   fs.mkdirSync(dataDir, { recursive: true });
+  const preRestore = preRestoreSnapshot(dataDir, options);
   const target = path.join(dataDir, DB_FILENAME);
   const tmp = path.join(dataDir, DB_FILENAME + '.restore-tmp');
   try { fs.unlinkSync(tmp); } catch { /* nothing stale */ }
@@ -290,7 +397,8 @@ function restoreBackup(options) {
   }
   return {
     restoredFrom: dbPath,
-    schemaVersion: manifest ? manifest.schemaVersion : undefined
+    schemaVersion: manifest ? manifest.schemaVersion : undefined,
+    preRestore
   };
 }
 
@@ -338,6 +446,7 @@ module.exports = {
   BACKUP_FORMAT,
   MANIFEST_VERSION,
   MAX_IMPORT_BYTES,
+  DEFAULT_MONITOR_PORT,
   agentConfigFilePath,
   sha256OfFile,
   createBackup,
@@ -346,6 +455,8 @@ module.exports = {
   pruneBackups,
   validateBackup,
   assertSecretsAvailable,
+  preRestoreSnapshot,
+  probeMonitor,
   restoreBackup,
   createScheduledBackups
 };

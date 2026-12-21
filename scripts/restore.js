@@ -1,18 +1,22 @@
 'use strict';
 
-// Restore CLI (issue #17). Usage:
+// Restore CLI (issue #17, hardened by issue #79). Usage:
 //   node scripts/restore.js <backup.db> [--data-dir DIR] [--allow-no-secrets]
+// Issue #79 guards, all fail closed: refuse while the monitor port answers
+// (writers would be orphaned), require a sha256 in the manifest (checksum-less
+// backups are refused, never silently trusted), and snapshot the current DB
+// before the overwrite so a bad restore stays undoable.
 // Finds the sibling manifest (<same-stem>.json next to the snapshot), validates
 // checksum + integrity + schema compatibility, refuses loudly when the backup
 // bundles encrypted integration secrets but NODEDECK_SECRET_KEY is unset
 // (unless --allow-no-secrets acknowledges the loss explicitly), then performs
 // the atomic swap into the data dir. Exit codes: 0 ok, 1 validation/refusal.
-// Stop the running instance before restoring.
+// Exit codes: 0 ok, 1 validation/refusal.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { MIGRATIONS } = require('../server/db.js');
-const { validateBackup, assertSecretsAvailable, restoreBackup } = require('../server/backup.js');
+const { validateBackup, assertSecretsAvailable, restoreBackup, probeMonitor } = require('../server/backup.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
@@ -50,10 +54,20 @@ function parseArgs(argv) {
   return options;
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options.backupDb) {
     usage();
+    process.exit(1);
+  }
+
+  // Issue #79 live-instance guard: refuse while the monitor is running. A TCP
+  // probe on the monitor port detects active writers; renaming over their open
+  // SQLite handle orphans it. Fail closed on anything ambiguous.
+  const monitor = await probeMonitor();
+  if (monitor.live) {
+    console.error('restore refused: a NodeDeck instance appears to be listening on ' + monitor.port +
+      ' (' + monitor.detail + '). Stop the monitor before restoring — renaming over a live SQLite database orphans the writer handle.');
     process.exit(1);
   }
 
@@ -96,7 +110,10 @@ function main() {
 }
 
 try {
-  main();
+  main().catch((error) => {
+    console.error('restore failed:', error.message);
+    process.exit(1);
+  });
 } catch (error) {
   console.error('restore failed:', error.message);
   process.exit(1);

@@ -27,7 +27,7 @@ function parseArgs(argv) {
       options.out = argv[i + 1];
       i += 1;
     } else if (arg === '--keep') {
-      options.keep = Number(argv[i + 1]);
+      options.keep = argv[i + 1]; // raw string — validated below (issue #79)
       i += 1;
     } else if (arg === '-h' || arg === '--help') {
       usage();
@@ -70,7 +70,18 @@ function main() {
   }
   const options = parseArgs(argv);
   const outDir = options.out || destDir;
-  const keep = options.keep != null && Number.isFinite(options.keep) ? options.keep : 7;
+  // Issue #79 fail closed: --keep must be an integer >= 1. The old fallback
+  // (Number(keep)||0 style coercion) let 0/NaN through and pruned EVERYTHING,
+  // including the snapshot about to be created. Reject before any work.
+  let keep = 7;
+  if (options.keep != null) {
+    const parsed = Number(options.keep);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      console.error('--keep must be an integer >= 1 (got "' + options.keep + '") — refusing to run: pruning with keep < 1 would delete every backup');
+      process.exit(1);
+    }
+    keep = parsed;
+  }
 
   const db = openDatabase(dataDir);
   try {
