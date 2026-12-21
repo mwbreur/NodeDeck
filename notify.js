@@ -149,11 +149,19 @@
 
   /* ---------------------------------------------------------------- delivery */
 
+  var SEND_TIMEOUT_MS = 5000; /* issue #80: no send may hang forever */
+
   function send(req) {
     if (!req || !req.url) return Promise.resolve(false);
-    return fetch(req.url, { method: req.method, headers: req.headers, body: req.body })
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, SEND_TIMEOUT_MS) : null;
+    return fetch(req.url, {
+      method: req.method, headers: req.headers, body: req.body,
+      signal: ctrl ? ctrl.signal : undefined
+    })
       .then(function (r) { return r.ok; })
-      .catch(function () { return false; });
+      .catch(function () { return false; })
+      .then(function (ok) { if (timer) clearTimeout(timer); return ok; });
   }
 
   function requestsFor(cfg, title, message) {
@@ -172,8 +180,10 @@
 
   function deliverToTargets(title, message) {
     var reqs = requestsFor(getConfig(), title, message);
-    reqs.forEach(send);
-    return reqs.length;
+    /* Issue #80: count actually-ok sends, not requested targets. */
+    return Promise.all(reqs.map(send)).then(function (results) {
+      return results.filter(Boolean).length;
+    });
   }
 
   /* Called from the probe path on every observation. Tracks transitions and
@@ -197,13 +207,13 @@
       muted: muted, quiet: quiet, failCount: failCounts[id] || 0, cfg: cfg
     });
 
-    var sent = 0;
+    var pending = [];
     if (d.deliver) {
       var label = name || id;
       var title = (toBad ? 'NodeDeck: ' + label + ' is ' + state : 'NodeDeck: ' + label + ' recovered');
       var message = label + ' ' + (toBad ? 'went ' + state : 'is back up') +
         (latencyMs != null ? ' (latency ' + Math.round(latencyMs) + 'ms)' : '');
-      sent += deliverToTargets(title, message);
+      pending.push(deliverToTargets(title, message));
     }
 
     /* slow-but-up alert, deduped per service */
@@ -211,16 +221,24 @@
       var last = lastLatencyAlert[id] || 0;
       if (Date.now() - last > LATENCY_DEDUPE_MS) {
         lastLatencyAlert[id] = Date.now();
-        sent += deliverToTargets('NodeDeck: ' + (name || id) + ' is slow',
-          (name || id) + ' responded in ' + Math.round(latencyMs) + 'ms (threshold ' + cfg.latencyThresholdMs + 'ms)');
+        pending.push(deliverToTargets('NodeDeck: ' + (name || id) + ' is slow',
+          (name || id) + ' responded in ' + Math.round(latencyMs) + 'ms (threshold ' + cfg.latencyThresholdMs + 'ms'));
       }
     }
-    return sent;
+    if (!pending.length) return 0;
+    /* Issue #80: resolves with the number of successful sends. */
+    return Promise.all(pending).then(function (counts) {
+      return counts.reduce(function (a, b) { return a + b; }, 0);
+    });
   }
 
   /* Send a test notification to every enabled target, ignoring quiet/mute. */
   function test() {
-    return deliverToTargets('NodeDeck test', 'This is a test notification from NodeDeck.');
+    var reqs = requestsFor(getConfig(), 'NodeDeck test', 'This is a test notification from NodeDeck.');
+    if (!reqs.length) return Promise.resolve({ requested: 0, ok: 0 });
+    return Promise.all(reqs.map(send)).then(function (results) {
+      return { requested: reqs.length, ok: results.filter(Boolean).length };
+    });
   }
 
   /* ------------------------------------------------------------------ UI */
@@ -331,8 +349,15 @@
     panel.appendChild(actions);
 
     testBtn.addEventListener('click', function () {
-      var n = test();
-      testBtn.textContent = n ? 'Sent to ' + n + ' target(s)' : 'No targets enabled';
+      /* Issue #80: report actually-delivered sends, and never leave the
+         button stuck while requests are in flight. */
+      testBtn.disabled = true;
+      test().then(function (r) {
+        testBtn.textContent = r.ok > 0
+          ? 'Sent to ' + r.ok + ' of ' + r.requested + ' target(s)'
+          : 'No delivery — check target URLs and tokens';
+        testBtn.disabled = false;
+      });
     });
     saveBtn.addEventListener('click', function () {
       var next = {
@@ -359,6 +384,9 @@
   NS.buildGotify = buildGotify;
   NS.buildGeneric = buildGeneric;
   NS.requestsFor = requestsFor;
+  NS.send = send;
+  NS.deliverToTargets = deliverToTargets;
+  NS.SEND_TIMEOUT_MS = SEND_TIMEOUT_MS;
   NS.onStatusChange = onStatusChange;
   NS.test = test;
   NS.buildSettings = buildSettings;

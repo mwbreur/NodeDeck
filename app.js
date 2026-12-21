@@ -130,17 +130,36 @@
     grid.innerHTML = repos.map(function (r) {
       var stars = r.stargazers_count ? r.stargazers_count + ' star' + (r.stargazers_count > 1 ? 's' : '') : '';
       var meta = [r.pushed && ('updated ' + r.pushed), stars].filter(Boolean);
-      return '<a class="card repo-card" href="' + esc(r.html_url) + '" target="_blank" rel="noopener" aria-label="' + esc(r.name) + '">' +
+      /* safeUrl gates the protocol (issue #80): a tampered GitHub response can
+         carry javascript:/data: URLs, which esc() alone would happily render. */
+      return '<a class="card repo-card" href="' + esc(safeUrl(r.html_url)) + '" target="_blank" rel="noopener" aria-label="' + esc(r.name) + '">' +
         '<div class="repo-head"><h3 class="card-name">' + esc(r.name) + '</h3><span class="repo-lang">' + esc(r.lang || '—') + '</span></div>' +
         '<p class="card-desc">' + esc(r.desc || 'No description.') + '</p>' +
         '<div class="repo-meta">' + meta.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('') + '</div></a>';
     }).join('');
     if (tiltEnabled) attachTilt(grid, '.card');
   }
+  /* Issue #80: surface GitHub API failures instead of silently keeping the
+     fallback. Rate-limit 403s are the invisible case the issue calls out. */
+  function githubNote(msg) {
+    var grid = document.getElementById('repo-grid');
+    if (!grid || !grid.parentNode) return;
+    var note = document.getElementById('repo-note');
+    if (!note) {
+      note = document.createElement('p');
+      note.id = 'repo-note';
+      note.className = 'admin-note is-error';
+      grid.parentNode.insertBefore(note, grid);
+    }
+    note.textContent = msg;
+  }
   function loadGitHubProjects() {
     renderRepos(GH_FALLBACK);
     fetch('https://api.github.com/users/mwbreur/repos?sort=pushed&per_page=30', { headers: { Accept: 'application/vnd.github+json' } })
-      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (res) {
+        if (res.status === 403) { githubNote('GitHub API rate limit reached — showing the built-in project list.'); return null; }
+        return res.ok ? res.json() : null;
+      })
       .then(function (repos) {
         if (!repos || !Array.isArray(repos) || repos.length === 0) return;
         var recent = repos.filter(function (r) { return r.pushed_at && r.name && r.name !== GH_USER && r.name !== GH_USER + '.github.io'; });
@@ -1273,6 +1292,9 @@
     adminModal.classList.remove('is-open');
     setTimeout(function () { adminScrim.hidden = true; adminModal.hidden = true; }, 260);
     document.body.style.overflow = '';
+    /* Issue #80: stop the topology auto-refresh timer when the admin panel
+       closes — polling a hidden panel forever is wasted traffic. */
+    if (window.NodeDeckTopologyMap && window.NodeDeckTopologyMap.stop) window.NodeDeckTopologyMap.stop();
   }
 
   function renderAdminServices() {
@@ -1354,17 +1376,25 @@
     var chosen = (cfg && Array.isArray(cfg.repos)) ? cfg.repos : null;
     adminReposEl.innerHTML = '<p class="admin-note">Loading repositories…</p>';
     fetch('https://api.github.com/users/mwbreur/repos?sort=pushed&per_page=30', { headers: { Accept: 'application/vnd.github+json' } })
-      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (res) {
+        /* Issue #80: a rate-limit 403 must be visible, not a silent fallback. */
+        if (res.status === 403) return 'RATE_LIMITED';
+        return res.ok ? res.json() : null;
+      })
       .then(function (repos) {
-        var list = Array.isArray(repos) && repos.length
+        var rateLimited = repos === 'RATE_LIMITED';
+        var list = !rateLimited && Array.isArray(repos) && repos.length
           ? repos.filter(function (r) { return r.pushed_at && r.name && r.name !== GH_USER && r.name !== GH_USER + '.github.io'; })
           : GH_FALLBACK.map(function (r) { return { name: r.name, language: r.lang, description: r.desc }; });
-        adminReposEl.innerHTML = list.map(function (r) {
+        var html = list.map(function (r) {
           var checked = chosen === null ? true : chosen.indexOf(r.name) !== -1;
           return '<label class="admin-repo"><input type="checkbox" data-repo="' + esc(r.name) + '"' + (checked ? ' checked' : '') + '>' +
             '<span class="repo-name">' + esc(r.name) + '</span>' +
             '<span class="repo-lang">' + esc(r.language || r.lang || '') + '</span></label>';
-        }).join('') || '<p class="admin-note">No repositories found.</p>';
+        }).join('');
+        adminReposEl.innerHTML = (rateLimited
+          ? '<p class="admin-note is-error">GitHub API rate limit reached — showing the built-in list; live tick state may be stale.</p>'
+          : '') + (html || '<p class="admin-note">No repositories found.</p>');
         adminReposLoaded = true;
       })
       .catch(function () {
@@ -1558,7 +1588,12 @@
       });
       /* keep the repos key absent unless a real selection exists, so an absent
          selection keeps meaning "show all" instead of "show none" */
-      saveAdminConfig({ cards: cards, repos: Array.isArray(cfg.repos) ? cfg.repos : undefined });
+      /* Issue #80: don't pretend the service was added when storage refused
+         the write (private mode / quota) — mirror the save-button wording. */
+      if (!saveAdminConfig({ cards: cards, repos: Array.isArray(cfg.repos) ? cfg.repos : undefined })) {
+        adminStatusEl.textContent = 'Could not add — storage unavailable';
+        return;
+      }
       adminEdits = {};
       applyAdminOverrides();
       renderAdminServices();

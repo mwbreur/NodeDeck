@@ -197,8 +197,12 @@
           current = importTheme(reader.result);
           applyTheme(current);
           syncPickers();
-        } catch { /* invalid theme file — ignore */ }
+        } catch (err) {
+          /* Issue #80: an invalid theme file must say so, not vanish. */
+          note.textContent = 'Import failed: ' + err.message;
+        }
       };
+      reader.onerror = function () { note.textContent = 'Could not read the theme file.'; };
       reader.readAsText(f);
       importInput.value = ''; // allow re-importing the same file again
     });

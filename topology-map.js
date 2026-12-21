@@ -1011,6 +1011,13 @@
       fetch('/api/v1/topology/edges', { credentials: 'include' })
     ]).then(function (responses) {
       state.lastFetchAt = Date.now();
+      /* Issue #80: mirror loadGraph's 401 branch — when the session expires,
+         stop polling instead of failing every 30s until the panel is closed. */
+      if (responses[0].status === 401 || responses[1].status === 401) {
+        setStatus('Sign in with an admin account to view the network topology.');
+        stop();
+        return false;
+      }
       if (!responses[0].ok || !responses[1].ok) throw new Error('Refresh failed');
       return Promise.all([responses[0].json(), responses[1].json()]);
     }).then(function (data) {
