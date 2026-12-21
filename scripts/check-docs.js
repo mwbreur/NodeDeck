@@ -12,7 +12,8 @@
 //     documented in docs/DOCKER_SETUP.md, and no stale NODEDECK_* variable
 //     is documented that the code does not read.
 //  2. Every /api/v1/... endpoint referenced in the guides resolves to a real
-//     route namespace/sub-path in server/api.js.
+//     route namespace/sub-path in server/api.js and server/routers/*.js
+//     (issue #82 moved per-namespace routes into the routers dir).
 //  3. Every "schema version N" claim in the docs equals the highest migration
 //     version defined in server/db.js.
 //  4. compose.yaml keeps the safe posture: localhost-only port publish,
@@ -34,6 +35,20 @@ function record(name, ok, detail) {
 
 function read(relPath) {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+}
+
+// Issue #82: route literals live in server/api.js plus one file per namespace
+// under server/routers/. Concatenate both surfaces so the endpoint checks keep
+// identical semantics on a wider searched source.
+function readRouteSources() {
+  let source = read('server/api.js');
+  const routersDir = path.join(ROOT, 'server', 'routers');
+  if (fs.existsSync(routersDir)) {
+    for (const f of fs.readdirSync(routersDir).sort()) {
+      if (f.endsWith('.js')) source += '\n' + read(path.posix.join('server/routers', f));
+    }
+  }
+  return source;
 }
 
 function fail(name, detail) {
@@ -204,7 +219,7 @@ function main(argv) {
 
   const dockerSetup = read('docs/DOCKER_SETUP.md');
   const readme = read('README.md');
-  const apiSource = read('server/api.js');
+  const apiSource = readRouteSources();
   const dbSource = read('server/db.js');
   const composeText = read('compose.yaml');
   const dockerfileText = read('Dockerfile');
