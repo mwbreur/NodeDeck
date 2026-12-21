@@ -19,7 +19,7 @@ const { createStore } = require('./store');
 const { seedConfig, validateServices } = require('./services');
 const { probe } = require('./probe');
 const { createScheduler } = require('./scheduler');
-const { createApiRouter } = require('./api');
+const { createApiRouter, sendJson } = require('./api');
 const { createDiagnostics } = require('./diagnostics');
 const { createMetrics } = require('./metrics');
 const { createAuth } = require('./auth');
@@ -78,6 +78,31 @@ const METRICS_TARGET_ID = process.env.NODEDECK_METRICS_SERVICE_ID || 'host-agent
 
 let shuttingDown = false;
 
+// Issue #76: the request handler is a pure factory so the guard path can be
+// unit-tested without booting the whole monitor. Every await inside it is
+// contained: a throw becomes a 500 INTERNAL instead of an unhandled rejection.
+function createRequestHandler(api, staticFn) {
+  return async (req, res) => {
+    let parsed;
+    try { parsed = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400).end('Bad request'); return; }
+    try {
+      if (await api.handle(req, res, parsed)) return;
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
+        return;
+      }
+      await staticFn(parsed.pathname, res, req.method);
+    } catch (error) {
+      console.error('[NodeDeck] request handler failed:', error.message);
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      sendJson(res, 500, { error: 'INTERNAL', message: 'Internal server error' });
+    }
+  };
+}
+
 // Stream an uploaded .db body to a temp file, bounded at MAX_IMPORT_BYTES.
 // Declared Content-Length above the cap is rejected before reading anything;
 // chunked bodies are cut early once the accumulated bytes pass the cap.
@@ -121,6 +146,17 @@ function saveUploadToTempFile(req) {
 }
 
 async function main() {
+  // Issue #76: last-resort process guards so a stray throw or rejection never
+  // kills the monitor silently. Once graceful shutdown has begun we only log —
+  // forcing an exit here would turn a clean SIGTERM drain into a non-zero exit.
+  process.on('unhandledRejection', (reason) => {
+    console.error('[NodeDeck] unhandled rejection:', (reason && reason.stack) || reason);
+    if (!shuttingDown) process.exit(1);
+  });
+  process.on('uncaughtException', (error) => {
+    console.error('[NodeDeck] uncaught exception:', error.stack || error.message);
+    if (!shuttingDown) process.exit(1);
+  });
   await fsp.mkdir(DATA_DIR, { recursive: true });
   const db = openDatabase(DATA_DIR);
   runMigrations(db, MIGRATIONS);
@@ -381,15 +417,13 @@ async function main() {
     appVersion: VERSION
   });
 
-  const server = http.createServer(async (req, res) => {
-    let parsed;
-    try { parsed = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400).end('Bad request'); return; }
-    if (await api.handle(req, res, parsed)) return;
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
-      return;
-    }
-    await serveStatic(parsed.pathname, res, req.method);
+  const server = http.createServer(createRequestHandler(api, serveStatic));
+
+  // Issue #76: listen failures (e.g. EADDRINUSE) surface as a clear diagnostic
+  // and a hard exit instead of a silently dead monitor.
+  server.on('error', (error) => {
+    console.error('[NodeDeck] HTTP server error' + (error.code ? ' (' + error.code + ')' : '') + ': ' + error.message);
+    process.exit(1);
   });
 
   // Graceful-drain support: track live sockets and their in-flight request
@@ -475,7 +509,11 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-main().catch((error) => {
-  console.error('[NodeDeck] startup failed:', error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error('[NodeDeck] startup failed:', error);
+    process.exit(1);
+  });
+}
+
+module.exports = { createRequestHandler };
