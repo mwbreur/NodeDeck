@@ -8,11 +8,11 @@
  * explaining would-fire / suppressed / would-not-fire outcomes.
  *
  * Endpoints used (server/api.js, namespace 'rules'):
- *   GET    /api/rules              -> { rules: [...] }
- *   POST   /api/rules              -> 201 rule          (operator session)
- *   PATCH  /api/rules/:id          -> 200 rule          (operator session)
- *   DELETE /api/rules/:id          -> { deleted }       (operator session)
- *   POST   /api/rules/test-fire/:id-> { ruleId, results: [dryRunEntry] }
+ *   GET    /api/v1/rules              -> { rules: [...] }
+ *   POST   /api/v1/rules              -> 201 rule          (operator session)
+ *   PATCH  /api/v1/rules/:id          -> 200 rule          (operator session)
+ *   DELETE /api/v1/rules/:id          -> { deleted }       (operator session)
+ *   POST   /api/v1/rules/test-fire/:id-> { ruleId, results: [dryRunEntry] }
  */
 (function () {
   'use strict';
@@ -197,7 +197,7 @@
 
   function refresh(panel) {
     setStatus(panel, 'Loading rules…');
-    return request('/api/rules', 'GET').then(function (data) {
+    return request('/api/v1/rules', 'GET').then(function (data) {
       state.rules = Array.isArray(data && data.rules) ? data.rules : [];
       renderList(panel);
       setStatus(panel, state.rules.length + ' rule(s) loaded.');
@@ -235,7 +235,7 @@
     }
     setErrors(panel, []);
     var payload = ed.draftToPayload(draft);
-    var path = state.editingId == null ? '/api/rules' : '/api/rules/' + state.editingId;
+    var path = state.editingId == null ? '/api/v1/rules' : '/api/v1/rules/' + state.editingId;
     var method = state.editingId == null ? 'POST' : 'PATCH';
     return request(path, method, payload).then(function (rule) {
       setStatus(panel, state.editingId == null
@@ -250,7 +250,7 @@
   }
 
   function deleteRule(panel, id) {
-    return request('/api/rules/' + id, 'DELETE').then(function () {
+    return request('/api/v1/rules/' + id, 'DELETE').then(function () {
       setStatus(panel, 'Deleted rule #' + id + '.');
       if (String(state.editingId) === String(id)) resetForm(panel);
       return refresh(panel);
@@ -261,7 +261,7 @@
 
   function testFire(panel, id) {
     setStatus(panel, 'Test-firing rule #' + id + ' (dry run)…');
-    return request('/api/rules/test-fire/' + id, 'POST', {}).then(function (data) {
+    return request('/api/v1/rules/test-fire/' + id, 'POST', {}).then(function (data) {
       var lines = renderDryRuns(data && data.results);
       var out = el(panel, 'rule-dryrun');
       if (out) {

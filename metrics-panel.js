@@ -3,7 +3,7 @@
    Dependency-free vanilla ES6, no build step. One namespace on
    globalThis (=== window in the browser): NodeDeckMetricsPanel.
 
-   Reads the /api/metrics namespace: latest values per service,
+   Reads the /api/v1/metrics namespace: latest values per service,
    tiered history (raw/hour/day) drawn as a sparkline, and cached
    negotiated capabilities. Operator+ buttons run a manual collect
    against the integration agent and the downsample/prune pass.
@@ -211,17 +211,17 @@
     }
     setStatus(panel, 'Loading metrics…');
     var qs = 'service=' + encodeURIComponent(svc);
-    request('/api/metrics/latest?' + qs, 'GET').then(function (data) {
+    request('/api/v1/metrics/latest?' + qs, 'GET').then(function (data) {
       renderLatest(panel, summarizeLatest(data && data.metrics));
       var metricSel = el(panel, 'metrics-metric');
       var tierSel = el(panel, 'metrics-tier');
       var metric = metricSel ? metricSel.value : 'cpu_load';
       var tier = tierSel ? tierSel.value : 'raw';
-      return request('/api/metrics/history?' + qs + '&metric=' + encodeURIComponent(metric) +
+      return request('/api/v1/metrics/history?' + qs + '&metric=' + encodeURIComponent(metric) +
         '&tier=' + encodeURIComponent(tier) + '&limit=' + HISTORY_LIMIT, 'GET');
     }).then(function (history) {
       renderChart(panel, history);
-      return request('/api/metrics/capabilities?' + qs, 'GET');
+      return request('/api/v1/metrics/capabilities?' + qs, 'GET');
     }).then(function (caps) {
       renderCapabilities(panel, caps && caps.capabilities);
       setStatus(panel, 'Updated.');
@@ -240,7 +240,7 @@
       return;
     }
     setStatus(panel, 'Collecting from agent…');
-    request('/api/metrics/collect', 'POST', { serviceId: svc, baseUrl: baseUrl }).then(function (result) {
+    request('/api/v1/metrics/collect', 'POST', { serviceId: svc, baseUrl: baseUrl }).then(function (result) {
       var unavailable = Array.isArray(result && result.unavailable) ? result.unavailable : [];
       setStatus(panel, 'Stored ' + ((result && result.stored) || 0) + ' sample' +
         (((result && result.stored) || 0) === 1 ? '' : 's') +
@@ -253,7 +253,7 @@
 
   function downsampleNow(panel) {
     setStatus(panel, 'Downsampling…');
-    request('/api/metrics/downsample', 'POST', {}).then(function (result) {
+    request('/api/v1/metrics/downsample', 'POST', {}).then(function (result) {
       setStatus(panel, 'Aggregated ' + ((result && result.aggregated) || 0) + ' buckets, pruned ' +
         ((result && result.pruned) || 0) + ' raw row' + (((result && result.pruned) || 0) === 1 ? '' : 's') + '.');
       refresh(panel);
