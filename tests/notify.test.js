@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
@@ -126,5 +126,60 @@ describe('NodeDeckNotify.requestsFor', () => {
       generic: { enabled: true, url: '' }
     };
     expect(N.requestsFor(cfg, 't', 'm')).toHaveLength(0);
+  });
+});
+
+/* Issue #80: sends get a ~5s timeout and delivery counts report successes. */
+describe('delivery accounting and timeouts (#80)', () => {
+  const realFetch = globalThis.fetch;
+  const realStore = globalThis.localStorage;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    globalThis.localStorage = realStore;
+    vi.useRealTimers();
+  });
+  function withTwoTargets() {
+    globalThis.localStorage = {
+      getItem: () => JSON.stringify({
+        ntfy: { enabled: true, url: 'https://ok.test', topic: 't', priority: 3 },
+        gotify: { enabled: true, url: 'https://fail.test', token: 'x', priority: 5 },
+        generic: { enabled: false, url: '' }
+      }),
+      setItem: () => {}
+    };
+  }
+
+  it('send resolves true only for ok responses', async () => {
+    globalThis.fetch = async (url) => ({ ok: url.includes('ok.') });
+    expect(await N.send({ url: 'https://ok.test/x', method: 'POST', headers: {}, body: '{}' })).toBe(true);
+    expect(await N.send({ url: 'https://fail.test/x', method: 'POST', headers: {}, body: '{}' })).toBe(false);
+  });
+
+  it('send aborts after the ~5s timeout and reports failure', async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = (url, opts) => new Promise((resolve, reject) => {
+      opts.signal.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+    const p = N.send({ url: 'https://slow.test/x', method: 'POST', headers: {}, body: '{}' });
+    vi.advanceTimersByTime(N.SEND_TIMEOUT_MS);
+    expect(await p).toBe(false);
+  });
+
+  it('deliverToTargets counts successful sends, not requested targets', async () => {
+    withTwoTargets();
+    globalThis.fetch = async (url) => ({ ok: url.includes('ok.') });
+    const n = await N.deliverToTargets('t', 'm');
+    expect(n).toBe(1); /* two targets configured, one succeeds */
+  });
+
+  it('test() distinguishes requested vs delivered', async () => {
+    withTwoTargets();
+    globalThis.fetch = async (url) => ({ ok: url.includes('ok.') });
+    expect(await N.test()).toEqual({ requested: 2, ok: 1 });
+  });
+
+  it('test() with no enabled targets resolves {requested:0, ok:0}', async () => {
+    globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+    expect(await N.test()).toEqual({ requested: 0, ok: 0 });
   });
 });
