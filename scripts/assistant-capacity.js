@@ -27,17 +27,12 @@ async function main() {
   const contextRaw = Number(process.env.OLLAMA_CONTEXT_LENGTH);
   const contextCeiling = Number.isFinite(contextRaw) && contextRaw > 0 ? contextRaw : 8192;
 
+  // Issue #81: the same buildCapacityReport flow the API route uses, so CLI
+  // and API reports agree (profile -> assign -> provider check -> probes).
   const capacity = createAssistantCapacity({ fetchImpl: globalThis.fetch });
-  const profile = await capacity.profileSystemAsync();
-  const assignment = capacity.assignModel(profile, { contextCeiling });
-  const ollama = await capacity.checkOllama(baseUrl);
-  const budget = profile.gpu && profile.gpu.freeBytes > 0
-    ? profile.gpu.freeBytes
-    : profile.memoryBudgetBytes;
-  const probes = await capacity.probeInstalledModels({
-    ollama, baseUrl, budgetBytes: budget, maxModels: 4
+  const { report, profile, ollama } = await capacity.buildCapacityReport({
+    mode: 'ollama', baseUrl, contextCeiling
   });
-  const report = capacity.buildReport({ profile, assignment, ollama, probes });
 
   if (json) {
     console.log(JSON.stringify(report, null, 2));

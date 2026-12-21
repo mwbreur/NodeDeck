@@ -444,3 +444,44 @@ describe('report building', () => {
     expect(report.recommendation).toBeNull();
   });
 });
+
+describe('buildCapacityReport (issue #81)', () => {
+  it('one flow: profile, assignment, provider check and installed-model probes agree', async () => {
+    const fetchImpl = vi.fn(async (url) => {
+      if (String(url).endsWith('/api/tags')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ models: [{ name: 'llama3.2:3b', size: 2 * GB }] })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ message: { content: GOOD_TOOL_REPLY }, eval_count: 40, eval_duration: 2e9 })
+      };
+    });
+    const capacity = makeCapacity({ fetchImpl });
+    const result = await capacity.buildCapacityReport({ mode: 'ollama', baseUrl: 'http://127.0.0.1:11434' });
+    expect(result.ollama.reachable).toBe(true);
+    expect(result.probes.length).toBeGreaterThanOrEqual(1);
+    expect(result.probes[0].verdict).toBe('ok');
+    const llama = result.report.options.find((option) => option.name === 'llama3.2:3b');
+    expect(llama.installed).toBe(true);
+    expect(result.report.findings.some((item) => item.id.startsWith('probe.'))).toBe(true);
+  });
+
+  it('openai mode checks the provider instead of probing ollama models', async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ data: [] })
+    }));
+    const capacity = makeCapacity({ fetchImpl });
+    const result = await capacity.buildCapacityReport({ mode: 'openai', baseUrl: 'http://provider.example' });
+    expect(result.ollama).toBeNull();
+    expect(result.openai.status).toBe('ok');
+    expect(result.probes).toEqual([]);
+    expect(result.report.mode).toBe('openai');
+  });
+});

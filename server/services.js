@@ -4,6 +4,7 @@
 // plus seeding of the file-based config into the SQLite volume.
 
 const fs = require('node:fs/promises');
+const { PROBE_TYPES, normalizeProbeType } = require('../shared/probe-types.js');
 
 const DEFAULT_INTERVAL_MS = 60_000;
 const MIN_INTERVAL_MS = 15_000;
@@ -13,19 +14,16 @@ const SEED_MTIME_META_KEY = 'services_seed_mtime';
 
 const SERVICE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
-// Supported probe types (issue #65). Legacy configurations without a probe
-// type remain valid and default to HTTP; unsupported values are rejected with
-// an explicit reason instead of being silently coerced.
-const PROBE_TYPES = ['http', 'tcp', 'dns'];
-
-function normalizeProbeType(id, raw) {
-  if (raw === undefined || raw === null) return 'http';
-  const value = String(raw).trim().toLowerCase();
-  if (value === '') return 'http';
-  if (!PROBE_TYPES.includes(value)) {
+// Issue #81: canonical rules live in shared/probe-types.js (DEFAULT_PROBE_TYPE
+// is used by the shared normalizer); this wrapper keeps the strict, id-bearing
+// error contract required by validateServices.
+function normalizeProbeTypeForService(id, raw) {
+  try {
+    return normalizeProbeType(raw);
+  } catch {
+    const value = String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase();
     throw new Error('Service ' + id + ' has an unsupported probe type: ' + value);
   }
-  return value;
 }
 
 function validateServices(value) {
@@ -46,7 +44,7 @@ function validateServices(value) {
     }
     const requested = Number(item.intervalMs || DEFAULT_INTERVAL_MS);
     const intervalMs = Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, Number.isFinite(requested) ? requested : DEFAULT_INTERVAL_MS));
-    const probeType = normalizeProbeType(id, item.probeType);
+    const probeType = normalizeProbeTypeForService(id, item.probeType);
     return { id, name, url: parsed.toString(), intervalMs, probeType };
   });
 }

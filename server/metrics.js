@@ -30,7 +30,8 @@
 const PROTOCOL_VERSION = 1;
 
 // The only metric names the server accepts; anything else is rejected.
-const METRIC_NAMES = ['cpu_load', 'memory', 'filesystem', 'network', 'uptime', 'temperature'];
+// Canonical list from shared/metrics-contract.js (issue #81).
+const { METRIC_NAMES } = require('../shared/metrics-contract.js');
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;

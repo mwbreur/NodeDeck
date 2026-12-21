@@ -660,20 +660,18 @@ function createApiRouter(deps) {
       if (sub === 'capacity' && readOnly) {
         if (!allowOperator()) return;
         const settings = providers.getSettings();
-        const profile = await capacity.profileSystemAsync();
-        const assignment = capacity.assignModel(profile);
         let apiKey = null;
         if (settings.apiKeyConfigured && deps.vault) {
           try { apiKey = deps.vault.decrypt(providers.API_KEY_VAULT_NAME); } catch { apiKey = null; }
         }
-        const report = capacity.buildReport({
-          profile,
-          assignment,
+        // Issue #81: one shared flow (profile -> assign -> provider check ->
+        // installed-model probes -> report) so API and CLI reports agree.
+        const result = await capacity.buildCapacityReport({
           mode: settings.mode === 'openai' ? 'openai' : 'ollama',
-          ollama: settings.mode === 'ollama' ? await capacity.checkOllama(settings.baseUrl) : null,
-          openai: settings.mode === 'openai' ? await capacity.checkOpenAi(settings.baseUrl, apiKey) : null
+          baseUrl: settings.baseUrl,
+          apiKey
         });
-        sendJson(res, 200, report);
+        sendJson(res, 200, result.report);
         return;
       }
 
