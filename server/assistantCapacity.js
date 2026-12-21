@@ -496,6 +496,33 @@ function createAssistantCapacity(options = {}) {
     return best ? { context: best.context, device: best.device } : null;
   }
 
+  // Issue #81: the ONE capacity flow used by scripts/assistant-capacity.js and
+  // the API capacity route, so every entry point produces the same report.
+  // Options: { mode ('ollama'|'openai'), baseUrl, apiKey, contextCeiling }.
+  async function buildCapacityReport(options = {}) {
+    const mode = options.mode === 'openai' ? 'openai' : 'ollama';
+    const contextCeiling = Number.isFinite(options.contextCeiling) && options.contextCeiling > 0
+      ? options.contextCeiling : 8192;
+    const profile = await profileSystemAsync();
+    const assignment = assignModel(profile, { contextCeiling });
+    let ollama = null;
+    let openai = null;
+    let probes = [];
+    if (mode === 'openai') {
+      openai = await checkOpenAi(options.baseUrl, options.apiKey);
+    } else {
+      ollama = await checkOllama(options.baseUrl);
+      if (ollama && ollama.reachable) {
+        const budgetBytes = profile.gpu && profile.gpu.freeBytes > 0
+          ? profile.gpu.freeBytes
+          : profile.memoryBudgetBytes;
+        probes = await probeInstalledModels({ ollama, baseUrl: options.baseUrl, budgetBytes });
+      }
+    }
+    const report = buildReport({ profile, assignment, mode, ollama, openai, probes });
+    return { report, profile, assignment, ollama, openai, probes };
+  }
+
   function buildReport(options = {}) {
     const profile = options.profile;
     const assignment = options.assignment;
@@ -673,6 +700,7 @@ function createAssistantCapacity(options = {}) {
     probeModel,
     probeInstalledModels,
     buildReport,
+    buildCapacityReport,
     MODEL_CATALOG,
     modelTotalBytes,
     fmtGiB

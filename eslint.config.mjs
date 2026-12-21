@@ -47,4 +47,12 @@ export default [
       globals: { ...globals.node },
     },
   },
+  {
+    files: ['shared/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+  },
 ];

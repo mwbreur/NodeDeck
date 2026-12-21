@@ -227,6 +227,7 @@ later extension, not a setup requirement.
 | `NODEDECK_BACKUP_DIR` | `<NODEDECK_DATA_DIR>/backups` | Backup directory (snapshots + manifests); inside the persistent volume under Docker |
 | `NODEDECK_BACKUP_KEEP` | `7` | Number of backups kept; older sets are pruned automatically |
 | `NODEDECK_BACKUP_INTERVAL_MS` | `0` (off) | When positive, scheduled snapshots run every this many milliseconds |
+| `NODEDECK_MONITOR_PORT` | `8097` (falls back to `PORT`) | Port of the live NodeDeck instance; `scripts/restore.js` TCP-probes it and refuses to restore while an instance is listening (issue #79) |
 | `NODEDECK_DISCOVERY_ENABLED` | off | Discovery runs only when exactly `1` |
 | `NODEDECK_DISCOVERY_ALLOWLIST` | empty | Comma-separated IPv4 CIDR/IP entries discovery may touch; bare IPs mean /32 |
 | `NODEDECK_DISCOVERY_MIN_INTERVAL_MS` | `60000` | Minimum spacing between completed discovery runs |

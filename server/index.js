@@ -39,7 +39,8 @@ const { createAssistantProposals } = require('./assistantProposals');
 const { createAssistantApprovals } = require('./assistantApprovals');
 const { createAssistantRateLimit } = require('./assistantRateLimit');
 const { createAssistantFeedback } = require('./assistantFeedback');
-const assistantCapacity = require('./assistantCapacity');
+const { createAssistantCapacity } = require('./assistantCapacity');
+const { parseEnvInteger, parseEnvString } = require('./env');
 const { createSelfTest } = require('./selftest');
 const { serveStatic } = require('./static');
 const {
@@ -58,19 +59,18 @@ const {
 const ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = process.env.NODEDECK_DATA_DIR || path.join(ROOT, 'data');
 const SERVICES_FILE = process.env.NODEDECK_SERVICES_FILE || path.join(DATA_DIR, 'services.json');
-const PORT = Number(process.env.PORT || 8097);
-const HOST = process.env.HOST || '127.0.0.1';
+// Issue #81: fail-fast env parsing — invalid values stop startup with a clear
+// message instead of passing NaN through silently.
+const PORT = parseEnvInteger('PORT', process.env.PORT, { min: 1, max: 65535, fallback: 8097 });
+const HOST = parseEnvString('HOST', process.env.HOST, { fallback: '127.0.0.1' });
 const VERSION = process.env.npm_package_version || require('../package.json').version;
 const BACKUP_DIR = process.env.NODEDECK_BACKUP_DIR || path.join(DATA_DIR, 'backups');
-// Issue #79 fail closed: keep < 1 would prune every snapshot including fresh ones.
-const BACKUP_KEEP = Number(process.env.NODEDECK_BACKUP_KEEP || 7);
-if (!Number.isInteger(BACKUP_KEEP) || BACKUP_KEEP < 1) {
-  console.error('NODEDECK_BACKUP_KEEP must be an integer >= 1 (got ' + JSON.stringify(process.env.NODEDECK_BACKUP_KEEP || null) + ')');
-  process.exit(1);
-}
-const BACKUP_INTERVAL_MS = Number(process.env.NODEDECK_BACKUP_INTERVAL_MS || 0);
+// Issue #81 fail-fast parsing (also issue #79: an invalid NODEDECK_BACKUP_KEEP
+// refuses startup here; runtime pruneBackups keep<1 guard stays in backup.js).
+const BACKUP_KEEP = parseEnvInteger('NODEDECK_BACKUP_KEEP', process.env.NODEDECK_BACKUP_KEEP, { min: 0, max: 365, fallback: 7 });
+const BACKUP_INTERVAL_MS = parseEnvInteger('NODEDECK_BACKUP_INTERVAL_MS', process.env.NODEDECK_BACKUP_INTERVAL_MS, { min: 0, fallback: 0 });
 // Issue #16: session lifetime, kiosk (read-only) mode, vault encryption key.
-const SESSION_TTL_MS = Number(process.env.NODEDECK_SESSION_TTL_MS || 43_200_000);
+const SESSION_TTL_MS = parseEnvInteger('NODEDECK_SESSION_TTL_MS', process.env.NODEDECK_SESSION_TTL_MS, { min: 1, fallback: 43_200_000 });
 const KIOSK_MODE = process.env.NODEDECK_KIOSK === '1' || process.env.NODEDECK_KIOSK === 'true';
 const SECRET_KEY = process.env.NODEDECK_SECRET_KEY || '';
 
@@ -379,7 +379,9 @@ async function main() {
     },
     audit: auditInstance
   });
-  const assistant = { providers: assistantProviders, tools: assistantTools, proposals: assistantProposals, capacity: assistantCapacity };
+  // Issue #81: the API route now uses ONE buildCapacityReport flow (same as
+  // scripts/assistant-capacity.js) instead of calling raw factory methods.
+  const assistant = { providers: assistantProviders, tools: assistantTools, proposals: assistantProposals, capacity: createAssistantCapacity({ fetchImpl: globalThis.fetch }) };
   const assistantApprovals = createAssistantApprovals({ db });
   assistant.approvals = assistantApprovals;
   // Issue #52 groundwork: API-level ask rate limit and suggestion feedback.

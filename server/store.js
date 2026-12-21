@@ -4,6 +4,8 @@
 // history and small key/value metadata. All multi-statement writes run inside
 // transactions so a failure never leaves half-written state.
 
+const { DEFAULT_PROBE_TYPE } = require('../shared/probe-types.js');
+
 const MAX_HISTORY_PER_SERVICE = 300;
 
 function toSample(row) {
@@ -29,7 +31,7 @@ function createStore(db) {
         url: row.url,
         intervalMs: row.intervalMs,
         // Issue #65: legacy rows migrated before probe_type existed read as http.
-        probeType: row.probeType != null ? row.probeType : 'http'
+        probeType: row.probeType != null ? row.probeType : DEFAULT_PROBE_TYPE
       }));
   }
 
@@ -45,7 +47,7 @@ function createStore(db) {
       );
       for (const service of services) {
         insert.run(service.id, service.name, service.url, service.intervalMs,
-          service.probeType != null ? service.probeType : 'http');
+          service.probeType != null ? service.probeType : DEFAULT_PROBE_TYPE);
       }
       db.exec('COMMIT');
     } catch (error) {

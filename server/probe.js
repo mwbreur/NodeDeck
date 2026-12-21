@@ -10,9 +10,9 @@
 
 const net = require('node:net');
 const dns = require('node:dns');
+const { PROBE_TYPES, normalizeProbeTypeOrNull } = require('../shared/probe-types.js');
 
 const PROBE_TIMEOUT_MS = 4_000;
-const PROBE_TYPES = ['http', 'tcp', 'dns'];
 
 // Liveness query for dns services: ask the resolver for the root NS record
 // set. A NOERROR answer proves the responder actually speaks DNS.
@@ -25,13 +25,10 @@ function defaultResolverFactory() {
   return new dns.promises.Resolver();
 }
 
-// Missing/blank probeType stays backward compatible with legacy HTTP configs.
-// Returns null when a value is present but unsupported.
+// Issue #81: canonical rules live in shared/probe-types.js. This wrapper keeps
+// probe()'s lenient contract: null when a value is present but unsupported.
 function normalizeProbeType(value) {
-  if (value === undefined || value === null) return 'http';
-  const normalized = String(value).trim().toLowerCase();
-  if (normalized === '') return 'http';
-  return PROBE_TYPES.includes(normalized) ? normalized : null;
+  return normalizeProbeTypeOrNull(value);
 }
 
 // Host/port parsed from a service URL; brackets stripped for IPv6 literals.

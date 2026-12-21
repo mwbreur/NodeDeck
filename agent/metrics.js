@@ -19,23 +19,15 @@
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
+const { METRICS, UNIT_BY_NAME } = require('../shared/metrics-contract.js');
 
 const PROTOCOL_VERSION = 1;
 
-/* Allowed capability names. `elevated` marks sensors that may need extra read
- * permission on some setups (temperature via sysfs); everything else is
- * readable without privilege. */
-const CAPABILITIES = Object.freeze([
-  Object.freeze({ name: 'cpu_load', unit: 'ratio', elevated: false }),
-  Object.freeze({ name: 'memory', unit: 'bytes', elevated: false }),
-  Object.freeze({ name: 'filesystem', unit: 'bytes', elevated: false }),
-  Object.freeze({ name: 'network', unit: 'bytes-per-s', elevated: false }),
-  Object.freeze({ name: 'uptime', unit: 'seconds', elevated: false }),
-  Object.freeze({ name: 'temperature', unit: 'celsius', elevated: true }),
-]);
+/* Capability contract lives in shared/metrics-contract.js (issue #81);
+ * `elevated` marks sensors that may need extra read permission. */
+const CAPABILITIES = METRICS;
 
 const ALLOWED_NAMES = CAPABILITIES.map((c) => c.name);
-const UNIT_BY_NAME = Object.fromEntries(CAPABILITIES.map((c) => [c.name, c.unit]));
 
 /* Rounding keeps the sample payload tiny and stable across polls. */
 const ROUNDERS = {
