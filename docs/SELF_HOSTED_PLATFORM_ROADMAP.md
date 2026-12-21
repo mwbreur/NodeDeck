@@ -11,21 +11,28 @@ Shipped on `main`:
 - Docker-first core: hardened Dockerfile, compose.yaml (localhost-only publish,
   read-only root filesystem, dropped capabilities, health check), persistent
   `/data` volume, non-root runtime.
-- API backend with SQLite migrations (schema versions v1–v4), background probe
-  scheduler and durable probe history.
+- API backend with versioned SQLite migrations (schema versions v1–v9),
+  background probe scheduler and durable probe history.
 - Authentication: first-run setup, sessions, roles `admin`/`operator`/`viewer`,
   rate-limited logins, CSRF Origin guard, secure headers.
 - Encrypted credential vault (AES-256-GCM, masked listings, rotate/revoke/test)
   and audit log with redaction.
 - Backup/restore: snapshot + checksum manifests, scheduled backups, CLI tools,
   atomic restore with confirmation, upgrade-safe migrations.
+- Incident lifecycle (acknowledge/assign/annotate/resolve/reopen), uptime
+  reports and JSON/CSV exports; built-in webhook notifications behind the
+  admin-managed destination allowlist (issue #44).
+- Host metrics collection (issue #33) with retention rollups, and the Network
+  Intelligence Assistant provider adapters with approval flow (issue #52).
+- Multi-architecture release pipeline (amd64/arm64), SBOM and vulnerability
+  gates in CI/release.
 - Opt-in discovery with CIDR allowlists, rate limits and preview; topology CRUD;
   event rules; prepared/confirmed actions; kiosk read-only mode.
 
-Planned / experimental (phases 2, 4, 5 and 6 below): Theme Studio, drag-and-drop
-layout editor and multiple boards, notification adapters (ntfy/Gotify/webhooks/
-email), incident engine and uptime views, OIDC/LDAP, remote agent, community
-extension SDK, multi-architecture release engineering. The static browser portal
+Planned / experimental (phases 2, and parts of 3–5): Theme Studio, drag-and-drop
+layout editor and multiple boards, notification adapters beyond the built-in
+webhook (ntfy/Gotify/email), OIDC/LDAP, remote agent and community extension
+SDK. The static browser portal
 remains supported as a lightweight mode with clear disclosure that it cannot
 monitor while the browser is closed.
 

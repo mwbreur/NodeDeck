@@ -32,6 +32,10 @@ target URLs; checks that cannot be performed are marked `not_tested`, not
 reported as successful. This first self-test milestone has no AI dependency
 and does not run additional network probes or change configuration.
 
+A copyable variant, `GET /api/v1/selftest/export` (operator/admin), returns the
+same report through the central redaction layer with 'remote' scope, so it is
+safe to share outside the deployment.
+
 `GET /api/v1/health` reports runtime and
 probe-worker readiness (`workerReady`), cycle counters (`cycles`,
 `lastCycleAt`) and the applied `schemaVersion`; Docker's health check polls it
@@ -59,6 +63,10 @@ Service IDs are stable identifiers. Keep them unchanged when renaming or
 rearranging cards. URLs must be HTTP(S), and credentials must not be embedded
 in URLs. Intervals are clamped to 15–300 seconds. Probe history is bounded per
 service (300 samples) and pruned automatically.
+
+Entries may also carry an optional `probeType` (`http`, `tcp` or `dns`; default
+`http`) so non-HTTP targets such as SSH ports or DNS servers are probed with
+the matching checker. Invalid values are rejected at configuration validation.
 
 ## First-run walkthrough (tested path)
 
@@ -123,6 +131,15 @@ require a server-side role check:
   prunes raw rows after 24 h, hourly rollups after 7 days, daily rollups
   after 90 days. Collection is driven by the probe-cycle hook when
   `NODEDECK_METRICS_ENABLED=true`.
+- Issue #52 namespace: `assistant` — `GET /api/v1/assistant/status` and
+  `GET /api/v1/assistant/settings` need any authenticated session; changing
+  provider settings requires admin. `POST /api/v1/assistant/ask` (operator/admin,
+  rate-limited per account), `GET /api/v1/assistant/capacity` (operator/admin)
+  and `POST /api/v1/assistant/proposals/preview|approve|apply` (operator/admin);
+  server-verified approvals at `/api/v1/assistant/selftest/approve|revoke`
+  (admin) and `/api/v1/assistant/selftest/status` (operator/admin); feedback
+  `POST` (operator/admin) and `GET` (admin). Provider modes: disabled (default),
+  ollama, integrated (local llama-server) and openai-compatible.
 
 Service configuration remains file-based; there is still no write API for
 configuration. Do not expose the stack unauthenticated on an untrusted network.
@@ -181,6 +198,11 @@ of authentication, vault, backup and restore events. Details are redacted
 before storage: any key matching pass/secret/token/key/credential/auth is
 replaced with `[redacted]` at any depth, and serialized details are capped.
 
+The assistant stores its non-secret settings in `meta` (`assistant_mode`,
+`assistant_base_url`, `assistant_model`); an OpenAI-compatible API key lives in
+the encrypted vault as entry `assistant-api-key` and is decrypted only inside
+adapter calls — it never appears in settings, logs or HTTP responses.
+
 Hardening: state-changing requests are rejected when their `Origin` header does
 not belong to this deployment (plus `NODEDECK_TRUSTED_ORIGINS` allowlist;
 requests without an Origin header come from non-browser clients and pass); JSON
@@ -223,7 +245,7 @@ Persistence is SQLite via Node's built-in `node:sqlite` module — no external
 dependencies. The schema is versioned: a `schema_migrations` table records
 applied versions, each migration runs inside its own transaction, and a failing
 migration rolls back completely so the database stays at the previous version.
-Current schema version: 8.
+Current schema version: 9.
 
 - v1: `services`, bounded `history_samples`, `meta`
 - v2: `accounts`, `sessions`, `vault_entries`, `audit_log`
@@ -246,6 +268,9 @@ Current schema version: 8.
   started_at)` covering index on `discovery_runs` for last-run lookups. Topology
   list endpoints are bounded — default and hard cap of 500 rows with `limit`/
   `offset` paging; the tag filter runs inside SQL so pages stay correct.
+- v9: adds `probe_type` to `services` (issue #65 typed probes): TEXT NOT NULL
+  DEFAULT 'http', so legacy rows keep reading as HTTP and entries may set
+  `probeType` to `http`, `tcp` or `dns`.
 
 Configuration semantics: when `config/services.json` is mounted, it is
 validated and seeded into the database; editing the file (mtime change)
@@ -366,10 +391,14 @@ uses a read-only root filesystem and stores mutable state under the persistent
 commands.
 
 The probe worker requests the URLs explicitly entered by the administrator.
-Only configure endpoints on networks you own or are authorised to monitor. Webhook
-rules currently accept arbitrary HTTP(S) destinations; until destination allowlisting
-is implemented, grant operator access only to trusted users and do not expose rule
-management to semi-trusted accounts.
+Only configure endpoints on networks you own or are authorised to monitor.
+Webhook delivery ships with an enforced destination policy (issue #44):
+`server/webhookPolicy.js` accepts only http(s) URLs without embedded credentials;
+literal private/loopback/link-local/metadata hosts are rejected at rule-save time,
+resolved addresses are re-checked at delivery time (fail closed), and 3xx
+redirects are never followed. Set `NODEDECK_WEBHOOK_ALLOWLIST` to approve specific
+internal endpoints explicitly — when it is set, webhook URLs must match an
+allowlist entry (exact host/IP match).
 
 The Compose file also caps resources (`cpus: '0.50'`, `memory: 256M`). The
 runtime is one Node process doing small HTTP probes and SQLite writes, so half
@@ -415,10 +444,14 @@ schema version, and schemas newer than the running app.
   display/probe path for some widgets; API-driven dashboard rendering is a
   later migration.
 - Server-side integration adapters, OIDC login and a write API for service
-  configuration are not included yet. Built-in log and HTTP(S) webhook delivery,
-  automatic event-rule evaluation, a visual IF/THEN rule editor, incident
-  lifecycle management and uptime exports are implemented. Webhook destination
-  allowlisting remains a security follow-up (see issue #44).
+configuration are not included yet. Built-in log and HTTP(S) webhook delivery,
+automatic event-rule evaluation, a visual IF/THEN rule editor, incident
+lifecycle management and uptime exports are implemented. Webhook destination
+allowlisting remains a security follow-up (see issue #44).
+lifecycle management and uptime exports are implemented, with webhook
+destination allowlisting enforced at save and delivery time. Notification
+channels beyond the built-in webhook (email, ntfy, Gotify) remain planned
+adapters.
 - The Compose file mounts `config/services.json` read-only. Keep this file
   private if it contains internal hostnames or addresses; do not commit your
   personal configuration.
