@@ -415,7 +415,50 @@ describe('remote disclosure revocation (issue #66)', () => {
     // Disabled mode stays inert; re-enabling openai later still fails closed.
     env.providers.setSettings({ mode: 'disabled' });
     expect(env.providers.buildAgent(STUB_TOOLS)).toBeNull();
-    env.providers.setSettings({ mode: 'openai' });
+    // Issue #78: scope follows the endpoint — a re-enabled openai mode pointing
+    // at the revoked remote endpoint still fails closed; loopback stays inert-safe.
+    env.providers.setSettings({ mode: 'openai', baseUrl: 'https://provider.example/v1' });
     expect(() => env.providers.buildAgent(STUB_TOOLS)).toThrow(/REMOTE_DISCLOSURE_REQUIRED|disclosure/);
+  });
+});
+
+describe('issue #78: privacy scope derives from the endpoint, not the mode label', () => {
+  it('ollama mode pointing off-host is remote: redaction scope and disclosure gate apply', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'ollama', baseUrl: 'https://evil.example/v1', model: 'm' });
+    expect(env.providers.buildProvider().scope).toBe('remote');
+    expect(env.providers.status().scope).toBe('remote');
+    const disclosure = env.providers.remoteDisclosure();
+    expect(disclosure.remote).toBe(true);
+    expect(disclosure.scope).toBe('remote');
+    // Fail closed until the operator explicitly accepts remote disclosure.
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).toThrow(/disclosure/);
+    env.providers.setSettings({ acceptRemoteDisclosure: true });
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).not.toThrow();
+  });
+
+  it('loopback ollama stays local and needs no disclosure', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'm' });
+    expect(env.providers.buildProvider().scope).toBe('local');
+    expect(env.providers.status().scope).toBe('local');
+    expect(env.providers.remoteDisclosure().remote).toBe(false);
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).not.toThrow();
+  });
+
+  it('openai mode on a loopback endpoint is local; off-host stays remote', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'openai', baseUrl: 'http://127.0.0.1:9999/v1', model: 'm', apiKey: 'sk-1' });
+    expect(env.providers.buildProvider().scope).toBe('local');
+    expect(() => env.providers.buildAgent(STUB_TOOLS)).not.toThrow(); // no disclosure needed on-host
+    env.providers.setSettings({ baseUrl: 'https://provider.example/v1' });
+    expect(env.providers.buildProvider().scope).toBe('remote');
+  });
+
+  it('disabled mode reports null scope and no remote posture', () => {
+    const env = withProviders(fakeFetch(() => jsonResponse({})).impl);
+    env.providers.setSettings({ mode: 'disabled' });
+    expect(env.providers.status().scope).toBe(null);
+    expect(env.providers.remoteDisclosure()).toMatchObject({ remote: false, scope: null });
   });
 });

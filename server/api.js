@@ -574,6 +574,20 @@ function createApiRouter(deps) {
       }
       const { providers, tools, proposals, capacity, approvals, rateLimit, feedback } = deps.assistant;
 
+      // Issue #78: the per-username sliding-window limiter must cover every
+      // assistant surface that does real work or fans out requests — ask,
+      // capacity (fans out HTTP per invocation) and proposals/* (apply writes
+      // service config). One shared key per username across all of them.
+      const rateGate = () => {
+        if (!rateLimit) return true;
+        const rl = rateLimit.consume(account.username);
+        if (!rl.allowed) {
+          sendJson(res, 429, { error: 'RATE_LIMITED', retryAfterMs: rl.retryAfterMs });
+          return false;
+        }
+        return true;
+      };
+
       if (sub === 'status' && readOnly) {
         const status = providers.status();
         sendJson(res, 200, {
@@ -626,13 +640,7 @@ function createApiRouter(deps) {
 
       if (sub === 'ask' && !readOnly) {
         if (!allowOperator()) return;
-        if (rateLimit) {
-          const rl = rateLimit.consume(account.username);
-          if (!rl.allowed) {
-            sendJson(res, 429, { error: 'RATE_LIMITED', retryAfterMs: rl.retryAfterMs });
-            return;
-          }
-        }
+        if (!rateGate()) return;
         const body = await readJsonBody(req, 4096);
         const message = typeof body.message === 'string' ? body.message.trim() : '';
         if (!message) {
@@ -659,6 +667,7 @@ function createApiRouter(deps) {
 
       if (sub === 'capacity' && readOnly) {
         if (!allowOperator()) return;
+        if (!rateGate()) return; // Issue #78: capacity fans out HTTP per invocation.
         const settings = providers.getSettings();
         let apiKey = null;
         if (settings.apiKeyConfigured && deps.vault) {
@@ -679,6 +688,7 @@ function createApiRouter(deps) {
         const action = segments[5];
         if (action === 'preview' && !readOnly) {
           if (!allowOperator()) return;
+          if (!rateGate()) return;
           const body = await readJsonBody(req, 16384);
           const cidr = typeof body.cidr === 'string' ? body.cidr : '';
           const found = Array.isArray(body.found) ? body.found : [];
@@ -695,7 +705,12 @@ function createApiRouter(deps) {
           return;
         }
         if (action === 'approve' && !readOnly) {
-          if (!allowOperator()) return;
+          // Issue #78: minting a confirmation token authorizes a service-config
+          // write, so approve AND apply both require admin (the safer split:
+          // operators may preview but never authorize or perform the write).
+          // This also keeps the token's actor binding coherent end to end.
+          if (!allowAdmin()) return;
+          if (!rateGate()) return;
           const body = await readJsonBody(req, 4096);
           try {
             const result = proposals.approve({ proposalHash: body.proposalHash, actor: account.username });
@@ -710,10 +725,18 @@ function createApiRouter(deps) {
           return;
         }
         if (action === 'apply' && !readOnly) {
-          if (!allowOperator()) return;
+          // Issue #78: applying writes service configuration — admin-only,
+          // rate-limited like every other mutating assistant surface.
+          if (!allowAdmin()) return;
+          if (!rateGate()) return;
           const body = await readJsonBody(req, 4096);
           try {
-            const result = await proposals.apply({ proposalHash: body.proposalHash, confirmToken: body.confirmToken, actor: account.username });
+            const result = await proposals.apply({
+              proposalHash: body.proposalHash,
+              confirmToken: body.confirmToken,
+              actor: account.username,
+              role: account.role // defense in depth: assistantProposals re-checks
+            });
             audit('assistant.proposal.applied', result.proposalHash, { added: result.applied });
             sendJson(res, 200, result);
           } catch (error) {

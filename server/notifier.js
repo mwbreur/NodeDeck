@@ -8,11 +8,13 @@
 
 const { redactDetail } = require('./audit');
 const { resolveAndCheckDestination } = require('./webhookPolicy');
+const http = require('node:http');
+const https = require('node:https');
 
 const WEBHOOK_TIMEOUT_MS = 10000;
 
 function createNotifier(deps = {}) {
-  const { outbox, audit = null, logger = console, fetchImpl = null, dnsLookup = null, webhookAllowlist = null } = deps;
+  const { outbox, audit = null, logger = console, dnsLookup = null, webhookAllowlist = null } = deps;
   const channels = new Map();
 
   function registerChannel(name, sendFn) {
@@ -34,40 +36,62 @@ function createNotifier(deps = {}) {
   // internal addresses need an admin-managed NODEDECK_WEBHOOK_ALLOWLIST
   // entry, redirects are NOT followed (3xx fails the row), and the request
   // keeps its hard timeout. Error messages never include query strings.
+  // Issue #78 (DNS-rebinding TOCTOU): delivery no longer re-resolves DNS via
+  // a higher-level fetch. The address validated above is PINNED into the
+  // socket through an agent lookup hook that only ever returns that checked
+  // address, so a rebind between check and connect cannot redirect the
+  // request. Host header and TLS SNI still come from the original hostname,
+  // keeping virtual hosting and certificate validation intact. Node never
+  // auto-follows redirects, preserving the manual-redirect semantics.
   registerChannel('webhook', async (entry) => {
-    const impl = fetchImpl || globalThis.fetch;
-    if (typeof impl !== 'function') {
-      throw new Error('No fetch implementation available for webhook delivery.');
-    }
     const url = entry.url;
     if (typeof url !== 'string' || !/^https?:\/\//.test(url)) {
       throw new Error('Webhook URL must be http(s).');
     }
-    // Issue #44: resolve and validate the destination BEFORE any socket is
-    // opened. Internal addresses require an admin allowlist entry; the
-    // resolver throws for anything unapproved, which fails the row (with
-    // backoff) instead of delivering to an internal service.
+    // Resolve and validate BEFORE any socket is opened; fail closed on
+    // unapproved internal addresses (row fails with backoff).
     const target = await resolveAndCheckDestination(url, {
       lookup: dnsLookup,
       allowlist: webhookAllowlist
     });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
-    try {
-      const res = await impl(target.toString(), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(entry.body || {}),
-        signal: controller.signal,
-        redirect: 'manual' // never follow redirects to unvalidated destinations
-      });
-      if (!res || !res.ok) {
-        throw new Error('Webhook responded ' + (res ? res.status : 'with no response'));
+    const body = JSON.stringify(entry.body || {});
+    const isHttps = target.url.protocol === 'https:';
+    const family = String(target.address).includes(':') ? 6 : 4;
+    const agent = new (isHttps ? https.Agent : http.Agent)({
+      keepAlive: false,
+      // Connect-time lookup hook: never re-resolve DNS — return only the
+      // pre-checked address so the socket lands exactly where policy allowed.
+      // Honors the `all` option (Node's happy-eyedballs path asks for a list).
+      lookup(hostname, options, callback) {
+        const cb = typeof options === 'function' ? options : callback;
+        if (typeof cb !== 'function') return;
+        const one = { address: target.address, family };
+        cb(null, options && options.all ? [one] : one);
       }
-      return { ok: true };
-    } finally {
-      clearTimeout(timer);
-    }
+    });
+    return await new Promise((resolve, reject) => {
+      const client = isHttps ? https : http;
+      const req = client.request(target.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body))
+        },
+        agent,
+        timeout: WEBHOOK_TIMEOUT_MS // hard socket timeout; redirects never followed
+      }, (res) => {
+        res.resume(); // drain so the socket can close cleanly; body not needed
+        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error('Webhook responded ' + res.statusCode));
+          return;
+        }
+        resolve({ ok: true });
+      });
+      req.on('error', reject);
+      req.on('timeout', () => req.destroy(new Error('Webhook delivery timed out')));
+      req.write(body);
+      req.end();
+    });
   });
 
   // Audit each delivery attempt with redacted payloads. An audit failure must

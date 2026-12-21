@@ -319,13 +319,22 @@ function createAssistantProposals(deps) {
   // proposed services, then persists them. A mid-write failure restores the
   // prior snapshot through the injected persister (rollback) before reporting
   // APPLY_FAILED.
+  // Issue #78: applying writes service configuration, so the HTTP layer gates
+  // approve/apply to admins. Defense in depth: when a caller supplies `role`,
+  // non-admin callers are rejected here too (the API route passes account.role).
   async function apply(input = {}) {
-    const { proposalHash, confirmToken, actor } = input;
+    const { proposalHash, confirmToken, actor, role } = input;
     if (typeof proposalHash !== 'string' || !/^[0-9a-f]{64}$/.test(proposalHash)) {
       throw fail('INVALID_INPUT', 'proposalHash must be a 64-character hex digest.', 400);
     }
     if (typeof actor !== 'string' || actor.trim().length === 0) {
       throw fail('INVALID_INPUT', 'actor must be a non-empty string.', 400);
+    }
+    if (role !== undefined && role !== 'admin') {
+      emit('proposal_failed', actor, {
+        outcome: 'rejected', reason: 'ADMIN_REQUIRED', proposalHash, actor
+      });
+      throw fail('ADMIN_REQUIRED', 'Proposal apply requires the admin role.', 403);
     }
 
     const reject = (reason, message) => {
