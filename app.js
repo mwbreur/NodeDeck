@@ -1677,6 +1677,238 @@
     });
   }
 
+  /* ---------- Terminal TUI preset (P5): ASCII header, CONSOLE bar, CLI bar ----------
+     Everything generated here is ADDITIVE — real cards, pills, search, the ⌘K
+     palette, the probe poller and the admin modal keep their ids and listeners.
+     The CLI dispatches through the EXISTING machinery only: pill .click() →
+     currentFilter → applyFilters(), goToSvc('#svc-…') for service jumps (the same
+     target the palette/hash navigation uses), probeAll() for pings, #admin-open
+     click for the panel (Assistant tab lives inside it). On every non-terminal
+     pass the generated furniture is removed and the console interval cleared —
+     no timer or DOM leaks across layout swaps (minimal-zen pattern). */
+  var TERM_CLI_COMMANDS = ['open', 'filter', 'ping', 'topology', 'admin', 'help'];
+  /* setInterval handle for the CONSOLE status bar tick — assigned only while null
+     and cleared on every non-terminal pass, so no timer leaks across swaps. */
+  var terminalTimer = null;
+  var TERM_BANNER = [
+    '╔══════════════════════════════════════════════════╗',
+    '║  NODEDECK · HOME LAB CONSOLE                     ║',
+    '╚══════════════════════════════════════════════════╝'
+  ];
+
+  function isTerminalLayout() {
+    return document.documentElement && document.documentElement.getAttribute('data-layout') === 'terminal';
+  }
+
+  function termPrompt() { return 'nodedeck@192.0.2.0:~$ '; }
+
+  /* Full teardown: interval cleared, generated header/bar/thead/CLI dropped. */
+  function teardownTerminal() {
+    if (terminalTimer !== null) { clearInterval(terminalTimer); terminalTimer = null; }
+    var page = document.querySelector('main.page');
+    if (!page) return;
+    ['.term-header', '.console-bar', '.term-thead', '.term-cli'].forEach(function (sel) {
+      Array.prototype.slice.call(page.querySelectorAll(sel)).forEach(function (el) { el.remove(); });
+    });
+  }
+
+  function tickTermConsole(bar) {
+    var up = 0, down = 0, other = 0;
+    Object.keys(statusState).forEach(function (k) {
+      var s = statusState[k];
+      if (s === 'up') up++; else if (s === 'down') down++; else other++;
+    });
+    var countsEl = bar.querySelector('.term-counts');
+    if (countsEl) countsEl.textContent = '● ' + up + ' up  ○ ' + down + ' down  ? ' + other + ' unknown';
+    var clockEl = bar.querySelector('.term-clock');
+    if (clockEl) {
+      var now = new Date();
+      clockEl.textContent = padZen(now.getHours()) + ':' + padZen(now.getMinutes()) + ':' + padZen(now.getSeconds());
+    }
+  }
+
+  function termLog(logEl, text) {
+    var line = document.createElement('div');
+    line.className = 'term-log-line';
+    line.textContent = text; /* textContent only — user input never becomes HTML */
+    logEl.appendChild(line);
+    while (logEl.children.length > 12) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  /* One CLI line per Enter. Unknown commands answer with help; every action rides
+     an existing listener/function, so there is no parallel implementation. */
+  function runTermCommand(cli) {
+    var input = cli.querySelector('.term-input');
+    var logEl = cli.querySelector('.term-log');
+    var raw = (input.value || '').trim();
+    if (!raw) return;
+    termLog(logEl, termPrompt() + raw);
+    input.value = '';
+    var parts = raw.split(/\s+/);
+    var cmd = parts[0].toLowerCase();
+    var arg = parts.slice(1).join(' ').trim().toLowerCase();
+    if (cmd === 'help') {
+      termLog(logEl, 'commands: ' + TERM_CLI_COMMANDS.join(' · ') + ' — the ⌘K palette works here too');
+      termLog(logEl, 'open <name|ip> jumps to a service · filter <host|all> re-filters via the pills · ping re-probes all services · topology scrolls the live map · admin opens the panel (Assistant tab inside)');
+      return;
+    }
+    if (cmd === 'open') {
+      if (!arg) { termLog(logEl, 'usage: open <service name or IP>'); return; }
+      var match = null;
+      gridCards.forEach(function (card) {
+        if (match) return;
+        var name = ((card.querySelector('.card-name') || {}).textContent || '').trim().toLowerCase();
+        var ip = ((card.querySelector('.ip-chip') || {}).textContent || '').trim();
+        if (name.indexOf(arg) !== -1 || (ip && ip.toLowerCase() === arg)) match = card;
+      });
+      if (!match) { termLog(logEl, 'open: no service matching \u0027' + arg + '\u0027'); return; }
+      var slug = match.getAttribute('data-svc') || '';
+      var nameOut = ((match.querySelector('.card-name') || {}).textContent || '').trim();
+      if (slug && goToSvc('#svc-' + slug)) termLog(logEl, 'open: ' + nameOut + ' → jumped & pulsed');
+      else termLog(logEl, 'open: target not found');
+      return;
+    }
+    if (cmd === 'filter') {
+      var host = arg || 'all';
+      /* Only simple host slugs may reach the attribute selector — anything else is
+         refused before querySelector ever sees it. */
+      if (!/^[a-z0-9-]+$/.test(host)) { termLog(logEl, 'filter: invalid host \u0027' + arg + '\u0027'); return; }
+      var pill = document.querySelector('#filter-pills .pill[data-filter="' + host + '"]');
+      if (!pill) {
+        var known = pills.map(function (p) { return p.getAttribute('data-filter') || 'all'; }).join(', ');
+        termLog(logEl, 'filter: unknown host \u0027' + host + '\u0027 — known: ' + known);
+        return;
+      }
+      pill.click(); /* the real pill listener sets currentFilter → applyFilters() */
+      termLog(logEl, 'filter: ' + host);
+      return;
+    }
+    if (cmd === 'ping') {
+      probeAll();
+      termLog(logEl, 'ping: re-probing ' + gridCards.length + ' services — the CONSOLE bar updates live');
+      return;
+    }
+    if (cmd === 'topology') {
+      var sec = document.getElementById('topology');
+      if (sec) {
+        sec.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+        termLog(logEl, 'topology: scrolled to the live map');
+      } else {
+        termLog(logEl, 'topology: section not found');
+      }
+      return;
+    }
+    if (cmd === 'admin') {
+      var btn = document.getElementById('admin-open');
+      if (btn) {
+        btn.click(); /* opens the admin modal through its own listener */
+        termLog(logEl, 'admin: panel open — the Assistant tab lives inside it');
+      } else {
+        termLog(logEl, 'admin: opener not found');
+      }
+      return;
+    }
+    termLog(logEl, 'unknown command \u0027' + cmd + '\u0027 — try: help');
+  }
+
+  function syncTerminal() {
+    var page = document.querySelector('main.page');
+    if (!page) return;
+    if (!isTerminalLayout()) {
+      if (terminalTimer === null && !page.querySelector('.term-header') && !page.querySelector('.console-bar') &&
+          !page.querySelector('.term-thead') && !page.querySelector('.term-cli')) return; /* DOM already pristine */
+      teardownTerminal();
+      return;
+    }
+    var servicesEl = document.getElementById('services');
+    /* ASCII header once, directly below the hero. Decorative only — aria-hidden so
+       screen readers keep the real h1/sections; nothing real is moved or hidden. */
+    var header = page.querySelector('.term-header');
+    if (!header) {
+      header = document.createElement('div');
+      header.className = 'term-header';
+      header.setAttribute('aria-hidden', 'true');
+      header.textContent = TERM_BANNER.join('\n');
+      if (servicesEl && servicesEl.parentNode === page) page.insertBefore(header, servicesEl);
+      else page.appendChild(header);
+    }
+    /* CONSOLE status bar: live counts read from the existing statusState + clock. */
+    var bar = page.querySelector('.console-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'console-bar';
+      var counts = document.createElement('span');
+      counts.className = 'term-counts';
+      bar.appendChild(counts);
+      var clock = document.createElement('span');
+      clock.className = 'term-clock';
+      clock.setAttribute('role', 'timer');
+      clock.setAttribute('aria-label', 'Local time');
+      bar.appendChild(clock);
+      if (servicesEl && servicesEl.parentNode === page) page.insertBefore(bar, servicesEl);
+      else page.appendChild(bar);
+      tickTermConsole(bar);
+    }
+    if (terminalTimer === null) {
+      var liveBar = bar;
+      terminalTimer = setInterval(function () { tickTermConsole(liveBar); }, 1000);
+    }
+    /* ls -la style column captions above the card rows. */
+    var grid = document.getElementById('card-grid');
+    if (grid && grid.parentNode && !page.querySelector('.term-thead')) {
+      var thead = document.createElement('div');
+      thead.className = 'term-thead';
+      ['SERVICE', 'IP · STATE'].forEach(function (label) {
+        var span = document.createElement('span');
+        span.textContent = label;
+        thead.appendChild(span);
+      });
+      grid.parentNode.insertBefore(thead, grid);
+    }
+    /* Sticky CLI bar. The scaffold is a static innerHTML template (no user data
+       ever enters it); the prompt input is a COMMAND line, not a search field —
+       the real #search-input keeps its own listener → currentQuery → applyFilters()
+       path untouched (SKILL §4 rule 6). */
+    var cli = page.querySelector('.term-cli');
+    if (!cli) {
+      cli = document.createElement('div');
+      cli.className = 'term-cli';
+      cli.innerHTML = '<div class="term-log" role="log" aria-label="CLI output"></div>' +
+        '<div class="term-line"><span class="term-prompt"></span>' +
+        '<input class="term-input" type="text" autocomplete="off" spellcheck="false" aria-label="NodeDeck CLI command"></div>';
+      cli.querySelector('.term-prompt').textContent = termPrompt();
+      page.appendChild(cli);
+      var cliInput = cli.querySelector('.term-input');
+      cliInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); runTermCommand(cli); }
+      });
+    }
+  }
+
+  /* ↑↓ roving focus across the VISIBLE cards (⏎ follows the focused card's own
+     href natively — the anchors are real links), Esc blurs. Gated on the terminal
+     layout so every other DOM stays untouched; one listener for the app lifetime,
+     nothing per-swap to leak. The search box keeps its own Esc behaviour. */
+  document.addEventListener('keydown', function (e) {
+    if (!isTerminalLayout()) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      var visible = gridCards.filter(function (card) { return !card.classList.contains('is-hidden'); });
+      if (!visible.length) return;
+      var idx = visible.indexOf(document.activeElement);
+      var next = e.key === 'ArrowDown' ? (idx + 1) % visible.length : (idx <= 0 ? visible.length - 1 : idx - 1);
+      visible[next].focus();
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape') {
+      var act = document.activeElement;
+      if (!act || act === searchInput) return; /* the search field owns its own Esc */
+      if (act.classList && act.classList.contains('term-input')) act.value = '';
+      if (act.blur) act.blur();
+    }
+  });
+
   /* Recompute everything that depends on the current card DOM (counts, pills, tilt, status dots) */
   function refreshCards() {
     var grid = document.getElementById('card-grid');
@@ -1712,6 +1944,7 @@
     syncMultipanePanes();
     syncMinimalZen();
     syncMinimalTiles();
+    syncTerminal();
     updateServiceCount();
     probeAll();
     applyFilters();

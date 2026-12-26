@@ -141,11 +141,11 @@ describe('app.js bento render hook is layout-guarded', () => {
   });
   it('runs the hook on every card-DOM recompute and surfaces probe metrics into .tile-metric', () => {
     /* P2 inserted syncColumnsGroups(), P3 syncMultipanePanes() and P4
-       syncMinimalZen()/syncMinimalTiles() between the bento hook and the count
-       recompute — assert the full chain instead of adjacency (state changes are
-       legitimate; ordering inside refreshCards is still pinned, nothing
-       weakened). */
-    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*syncMultipanePanes\(\);\s*\n\s*syncMinimalZen\(\);\s*\n\s*syncMinimalTiles\(\);\s*\n\s*updateServiceCount\(\);/);
+       syncMinimalZen()/syncMinimalTiles(); P5 inserted syncTerminal() before
+       the count recompute — assert the full chain instead of adjacency (state
+       changes are legitimate; ordering inside refreshCards is still pinned,
+       nothing weakened). */
+    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*syncMultipanePanes\(\);\s*\n\s*syncMinimalZen\(\);\s*\n\s*syncMinimalTiles\(\);\s*\n\s*syncTerminal\(\);\s*\n\s*updateServiceCount\(\);/);
     expect(appSrc).toMatch(/card\.querySelector\('\.tile-metric'\)/);
     expect(appSrc).toMatch(/data-metric-state/);
     expect(appSrc).toMatch(/data-metric-latency/);
@@ -234,18 +234,18 @@ describe('columns compatibility', () => {
   it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
     expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
     const colsAt = htmlSrc.indexOf('columns-groups.js');
-    const appAt = htmlSrc.indexOf('app.js?v=35'); /* P4 cache-bust: app.js carries the minimal zen hook (P3 was v=34) */
+    const appAt = htmlSrc.indexOf('app.js?v=36'); /* P5 cache-bust: app.js carries the terminal TUI hook (P4 was v=35) */
     expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
   });
   it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* P4 bumped layouts.css ?v=4→5 and app.js ?v=34→35 and purged via nd-v8
+    /* P5 bumped layouts.css ?v=5→6 and app.js ?v=35→36 and purged via nd-v9
        (SKILL §5); the columns entry stays verbatim at v=1. */
-    expect(swSrc).toContain("var VERSION = 'nd-v8';");
-    expect(swSrc).toContain("'./layouts.css?v=5'");
+    expect(swSrc).toContain("var VERSION = 'nd-v9';");
+    expect(swSrc).toContain("'./layouts.css?v=6'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
-    expect(swSrc).toContain("'./app.js?v=35'");
+    expect(swSrc).toContain("'./app.js?v=36'");
   });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");
@@ -391,7 +391,9 @@ describe('app.js minimal hooks are layout-guarded with full teardown', () => {
     expect(appSrc).toContain('function isMinimalLayout');
     expect(appSrc).toContain('function syncMinimalZen');
     expect(appSrc).toContain('function syncMinimalTiles');
-    expect(appSrc).toMatch(/syncMultipanePanes\(\);\s*\n\s*syncMinimalZen\(\);\s*\n\s*syncMinimalTiles\(\);\s*\n\s*updateServiceCount\(\);/);
+    /* P5 appends syncTerminal() after the minimal hooks — the minimal chain
+       stays pinned up to syncMinimalTiles, then hands off to the terminal hook. */
+    expect(appSrc).toMatch(/syncMultipanePanes\(\);\s*\n\s*syncMinimalZen\(\);\s*\n\s*syncMinimalTiles\(\);\s*\n\s*syncTerminal\(\);\s*\n\s*updateServiceCount\(\);/);
   });
   it('clock interval is created once and cleared on every non-minimal pass (no leak across swaps)', () => {
     expect(appSrc).toMatch(/if \(minimalClockTimer === null\) \{\s*\n\s*var liveClock = clock;\s*\n\s*minimalClockTimer = setInterval\(/);
@@ -437,5 +439,92 @@ describe('minimal integrity — pills, palette and CSP', () => {
     expect(htmlSrc).not.toMatch(/<script[^>]*>\s*[^<\s]/); /* inline JS body */
     expect(htmlSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
     expect(appSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
+  });
+});
+
+/* ---- Terminal TUI preset (P5) — file-level regression guards. The phosphor
+   console lives in scoped layouts.css rules plus the layout-guarded hook in
+   app.js: ASCII banner + CONSOLE status bar + ls-style column captions + sticky
+   CLI bar, all ADDITIVE — real cards, pills, search, ⌘K palette, probe poller
+   and admin modal keep their ids and listeners. These assertions would have
+   caught lost TUI scaffolding, unscoped phosphor styles, a CLI that reimplements
+   filtering instead of dispatching through the existing pill listener, timer or
+   DOM leaks across layout swaps, or cache-drifted assets. */
+describe('terminal phosphor styling stays scoped', () => {
+  it('bg/fg phosphor tokens live under the terminal selector only', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"] \{\s*\n\s*--bg: #0a0e0a;/);
+    expect(cssSrc).toMatch(/--text: #33ff66;/);
+    expect(cssSrc).toMatch(/--violet: #ffb000; \/\* amber secondary \*\//);
+  });
+  it('cards become ls-style rows: icon and desc prose dropped, name left, IP·state right', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"] \.card \{\s*\n\s*display: grid;\s*\n\s*grid-template-columns: 1fr auto;/);
+    expect(cssSrc).toContain('[data-layout="terminal"] .card-icon { display: none; }');
+    expect(cssSrc).toContain('[data-layout="terminal"] .card-desc { display: none; }');
+    /* the full description survives in each card's aria-label — nothing is lost */
+    expect(htmlSrc).toMatch(/aria-label="[^"]*—[^"]*"/);
+  });
+  it('column captions align to the same two-column grid as the rows', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"] \.term-thead \{\s*\n\s*display: grid;\s*\n\s*grid-template-columns: 1fr auto;/);
+  });
+  it('CLI bar is sticky to the viewport bottom with an amber prompt and self-hiding log', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"] \.term-cli \{\s*\n\s*position: fixed;/);
+    expect(cssSrc).toContain('[data-layout="terminal"] .term-prompt { color: var(--amber); white-space: nowrap; }');
+    expect(cssSrc).toContain('[data-layout="terminal"] .term-log:empty { display: none; }');
+  });
+  it('↑↓ roving focus gets a phosphor ring; hero prose stays hidden per the P4 precedent', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"] \.card:focus-visible \{/);
+    expect(cssSrc).toMatch(/\[data-layout="terminal"] \.hero-sub,\s*\n\s*\[data-layout="terminal"] \.hero-floor \{ display: none; \}/);
+  });
+});
+
+describe('app.js terminal hooks are layout-guarded with full teardown', () => {
+  it('ships isTerminalLayout + syncTerminal pinned in the chain after syncMinimalTiles', () => {
+    expect(appSrc).toContain('function isTerminalLayout');
+    expect(appSrc).toContain('function syncTerminal');
+    expect(appSrc).toContain('function teardownTerminal');
+    expect(appSrc).toMatch(/syncMinimalTiles\(\);\s*\n\s*syncTerminal\(\);\s*\n\s*updateServiceCount\(\);/);
+  });
+  it('CLI command set is pinned and the prompt is the real hostname shell line', () => {
+    expect(appSrc).toContain("var TERM_CLI_COMMANDS = ['open', 'filter', 'ping', 'topology', 'admin', 'help'];");
+    expect(appSrc).toContain("function termPrompt() { return 'nodedeck@192.0.2.0:~$ '; }");
+  });
+  it('console interval is created once and cleared on every non-terminal pass (no leak across swaps)', () => {
+    expect(appSrc).toMatch(/if \(terminalTimer === null\) \{\s*\n\s*var liveBar = bar;\s*\n\s*terminalTimer = setInterval\(function \(\) \{ tickTermConsole\(liveBar\); \}, 1000\);\s*\n\s*\}/);
+    expect(appSrc).toMatch(/if \(terminalTimer !== null\) \{ clearInterval\(terminalTimer\); terminalTimer = null; \}/);
+    /* the generated furniture (banner, console bar, captions, CLI) is removed on teardown */
+    expect(appSrc).toContain("['.term-header', '.console-bar', '.term-thead', '.term-cli'].forEach(function (sel) {");
+  });
+  it('ASCII banner is decorative only — aria-hidden, box-drawing frame, real h1 untouched', () => {
+    expect(appSrc).toContain("'║  NODEDECK · HOME LAB CONSOLE                     ║'");
+    expect(appSrc).toMatch(/header\.setAttribute\('aria-hidden', 'true'\)/);
+  });
+  it('CONSOLE bar reads the existing statusState vocabulary — no parallel probe bookkeeping', () => {
+    expect(appSrc).toMatch(/var s = statusState\[k\];\s*\n\s*if \(s === 'up'\) up\+\+; else if \(s === 'down'\) down\+\+; else other\+\+;/);
+    expect(appSrc).toContain("bar.className = 'console-bar';");
+  });
+  it('filter dispatches through the REAL pill listener — sanitized selector, no parallel filter state', () => {
+    expect(appSrc).toMatch(/if \(!\/\^\[a-z0-9-\]\+\$\/\.test\(host\)\)/); /* only simple slugs reach querySelector */
+    expect(appSrc).toContain('#filter-pills .pill[data-filter=');
+    expect(appSrc).toMatch(/pill\.click\(\); \/\* the real pill listener sets currentFilter → applyFilters\(\) \*\//);
+  });
+  it('open reuses the palette/hash goToSvc path; ping reuses probeAll; admin clicks #admin-open', () => {
+    expect(appSrc).toMatch(/goToSvc\('#svc-' \+ slug\)/);
+    expect(appSrc).toMatch(/probeAll\(\);\s*\n\s*termLog\(logEl, 'ping: re-probing '/);
+    expect(appSrc).toContain("document.getElementById('admin-open')");
+    expect(appSrc).toMatch(/btn\.click\(\); \/\* opens the admin modal through its own listener \*\//);
+  });
+  it('topology scroll honors reduced motion like every other navigation path', () => {
+    expect(appSrc).toContain("sec.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });");
+  });
+  it('CLI output is textContent-only and the scaffold never carries user data as HTML', () => {
+    expect(appSrc).toMatch(/line\.textContent = text; \/\* textContent only — user input never becomes HTML \*\//);
+    expect(appSrc).toContain('class="term-input"');
+    expect(appSrc).not.toContain("createElement('input')"); /* no parallel search field anywhere (P4 guard still true) */
+  });
+  it('↑↓/⏎/esc navigation is one gated listener; the search box keeps its own Esc', () => {
+    expect(appSrc).toMatch(/if \(e\.key === 'ArrowDown' \|\| e\.key === 'ArrowUp'\) \{/);
+    expect(appSrc).toMatch(/gridCards\.filter\(function \(card\) \{ return !card\.classList\.contains\('is-hidden'\); \}\)/);
+    expect(appSrc).toContain('act === searchInput'); /* search Esc behaviour untouched */
+    expect(appSrc).toMatch(/if \(!isTerminalLayout\(\)\) return;/);
   });
 });

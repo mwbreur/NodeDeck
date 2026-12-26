@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v8';
+var VERSION = 'nd-v9';
 var CORE = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ var CORE = [
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
   './style.css?v=19',
-  './layouts.css?v=5',
+  './layouts.css?v=6',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=1',
@@ -42,10 +42,10 @@ var CORE = [
    * (issue #68 follow-through) so the admin tab works offline too. */
   './discovery-lib.js?v=1',
   './discovery-panel.js?v=1',
-  /* Minimal zen startpage hook rides app.js + layouts.css (P4, after the P3
-   * multipane hook); bumped verbatim with VERSION nd-v8 so old caches purge
+  /* Minimal zen startpage hook (P4) and terminal TUI hook (P5) ride app.js +
+   * layouts.css; bumped verbatim with VERSION nd-v9 so old caches purge
    * (SKILL §5). */
-  './app.js?v=35'
+  './app.js?v=36'
 ];
 
 self.addEventListener('install', function (event) {
