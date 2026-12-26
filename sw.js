@@ -33,6 +33,10 @@ var CORE = [
   './rules-panel.js?v=1',
   './metrics-panel.js?v=1',
   './assistant-panel.js?v=3',
+  /* Discovery UI ships as lib+panel from index.html; cache both verbatim
+   * (issue #68 follow-through) so the admin tab works offline too. */
+  './discovery-lib.js?v=1',
+  './discovery-panel.js?v=1',
   './app.js?v=30'
 ];
 

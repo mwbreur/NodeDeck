@@ -88,7 +88,7 @@ describe('backup roundtrip', () => {
     expect(manifest.format).toBe('nodedeck-backup');
     expect(manifest.manifestVersion).toBe(1);
     expect(manifest.appVersion).toBe('1.0.0');
-    expect(manifest.schemaVersion).toBe(9);
+    expect(manifest.schemaVersion).toBe(13);
     expect(manifest.secretsIncluded).toBe(false);
     expect(manifest.nodeVersion).toBe(process.version);
     expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -99,13 +99,13 @@ describe('backup roundtrip', () => {
     expect(listed).toHaveLength(1);
     expect(listed[0].dbFile).toBe(manifest.dbFile);
 
-    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 9 });
-    expect(validated.schemaVersion).toBe(9);
+    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 13 });
+    expect(validated.schemaVersion).toBe(13);
 
     const targetDir = tempDir('nodedeck-target-');
     const summary = restoreBackup({ dbPath: join(backupsDir, manifest.dbFile), manifest: validated, dataDir: targetDir });
     expect(summary.restoredFrom).toContain(manifest.dbFile);
-    expect(summary.schemaVersion).toBe(9);
+    expect(summary.schemaVersion).toBe(13);
 
     // Data survives the swap: services and history samples are all there.
     const restored = openDatabase(targetDir);
@@ -114,7 +114,7 @@ describe('backup roundtrip', () => {
     expect(services.map((s) => s.id)).toEqual(['nas', 'router']);
     expect(store.historyFor('router', 10)).toHaveLength(1);
     expect(store.historyFor('nas', 10)[0].error).toBe('timeout');
-    expect(getSchemaVersion(restored)).toBe(9);
+    expect(getSchemaVersion(restored)).toBe(13);
   });
 
   it('listBackups sorts newest-first and skips corrupt/orphan entries defensively', () => {
@@ -421,7 +421,7 @@ describe('HTTP backup API roundtrip', () => {
       expect(created.status).toBe(201);
       const manifest = await created.json();
       expect(manifest.format).toBe('nodedeck-backup');
-      expect(manifest.schemaVersion).toBe(9);
+      expect(manifest.schemaVersion).toBe(13);
       expect(manifest.secretsIncluded).toBe(false);
 
       // List it.
@@ -449,7 +449,7 @@ describe('HTTP backup API roundtrip', () => {
       });
       expect(imported.status).toBe(201);
       const importedManifest = await imported.json();
-      expect(importedManifest.schemaVersion).toBe(9);
+      expect(importedManifest.schemaVersion).toBe(13);
       expect(importedManifest.secretsIncluded).toBe(false);
 
       // Restore the original snapshot over the live data dir.
@@ -460,13 +460,13 @@ describe('HTTP backup API roundtrip', () => {
       });
       expect(restored.status).toBe(200);
       const summary = await restored.json();
-      expect(summary.schemaVersion).toBe(9);
+      expect(summary.schemaVersion).toBe(13);
       expect(summary.restoredFrom).toContain(manifest.dbFile);
 
       // The swapped file is a valid v5 database on disk.
       const check = new DatabaseSync(join(dataDir, 'nodedeck.db'), { readOnly: true });
       const row = check.prepare('SELECT MAX(version) AS version FROM schema_migrations').get();
-      expect(row.version).toBe(9);
+      expect(row.version).toBe(13);
       check.close();
 
       // Unknown restore name -> 404.
@@ -535,13 +535,13 @@ describe('issue #79: fail-closed checksums', () => {
     const noSha = Object.assign({}, manifest);
     delete noSha.sha256;
     let missing;
-    try { validateBackup(dbPath, noSha, { currentSchemaVersion: 9 }); } catch (error) { missing = error; }
+    try { validateBackup(dbPath, noSha, { currentSchemaVersion: 13 }); } catch (error) { missing = error; }
     expect(missing).toBeInstanceOf(BackupError);
     expect(missing.code).toBe('CHECKSUM_REQUIRED');
 
     const malformed = Object.assign({}, manifest, { sha256: 'not-a-checksum' });
     let bad;
-    try { validateBackup(dbPath, malformed, { currentSchemaVersion: 9 }); } catch (error) { bad = error; }
+    try { validateBackup(dbPath, malformed, { currentSchemaVersion: 13 }); } catch (error) { bad = error; }
     expect(bad).toBeInstanceOf(BackupError);
     expect(bad.code).toBe('CHECKSUM_REQUIRED');
   });
@@ -577,14 +577,14 @@ describe('issue #79: fail-closed checksums', () => {
       sourcePath: join(backupsDir, manifest.dbFile),
       destDir,
       appVersion: 'test',
-      currentSchemaVersion: 9
+      currentSchemaVersion: 13
     });
-    expect(adopted.schemaVersion).toBe(9);
+    expect(adopted.schemaVersion).toBe(13);
     expect(adopted.sha256).toMatch(/^[0-9a-f]{64}$/);
 
     const garbageDir = tempDir('nodedeck-79-garbage-');
     writeFileSync(join(garbageDir, 'garbage.db'), Buffer.from('not a database'));
-    expect(() => importBackupFile({ sourcePath: join(garbageDir, 'garbage.db'), destDir, currentSchemaVersion: 9 })).toThrow();
+    expect(() => importBackupFile({ sourcePath: join(garbageDir, 'garbage.db'), destDir, currentSchemaVersion: 13 })).toThrow();
     expect(listBackups(destDir)).toHaveLength(1); // only the adopted backup remains
   });
 });
@@ -637,7 +637,7 @@ describe('issue #79: pre-restore snapshot', () => {
     ]));
     existing.close();
 
-    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 9 });
+    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 13 });
     const summary = restoreBackup({ dbPath: join(backupsDir, manifest.dbFile), manifest: validated, dataDir: targetDir });
     expect(summary.preRestore).toBeTruthy();
     expect(summary.preRestore.method).toBe('vacuum');
@@ -659,7 +659,7 @@ describe('issue #79: pre-restore snapshot', () => {
     const backupsDir = tempDir('nodedeck-79-fresh-backups-');
     const manifest = createBackup(source.db, { destDir: backupsDir });
     const targetDir = tempDir('nodedeck-79-fresh-target-');
-    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 9 });
+    const validated = validateBackup(join(backupsDir, manifest.dbFile), manifest, { currentSchemaVersion: 13 });
     const summary = restoreBackup({ dbPath: join(backupsDir, manifest.dbFile), manifest: validated, dataDir: targetDir });
     expect(summary.preRestore).toBe(null);
   });

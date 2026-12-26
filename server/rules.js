@@ -33,7 +33,7 @@ const DEFAULT_ACTION = 'notify';
 // shell/host command execution stays out of scope. Delivery channels are
 // restricted to names the notifier registry actually implements.
 const ACTION_ALLOWLIST = ['notify'];
-const CHANNEL_ALLOWLIST = ['log', 'webhook'];
+const CHANNEL_ALLOWLIST = ['log', 'webhook', 'ntfy', 'gotify', 'email']; // #97 adapters join webhook/log
 const COOLDOWN_MAX_MS = 86400000;
 const RATE_LIMIT_MAX_PER_MIN = 1000;
 const WEBHOOK_URL_MAX_CHARS = 2000;
@@ -165,10 +165,10 @@ function validateSpec(spec) {
     invalid('params.channel must be one of: ' + CHANNEL_ALLOWLIST.join(', ') + '.');
   }
   let url = null;
-  if (channel === 'webhook') {
+  if (channel === 'webhook' || channel === 'ntfy' || channel === 'gotify') { // #97: same destination validation
     url = typeof rawParams.url === 'string' ? rawParams.url.trim() : '';
     if (!/^https?:\/\//.test(url)) {
-      invalid('Webhook rules require params.url starting with http:// or https://.');
+      invalid(channel + ' rules require params.url starting with http:// or https://.');
     }
     if (url.length > WEBHOOK_URL_MAX_CHARS) {
       invalid('params.url must be at most ' + WEBHOOK_URL_MAX_CHARS + ' characters.');

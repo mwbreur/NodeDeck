@@ -1497,6 +1497,11 @@
         metricsPanel.hidden = which !== 'metrics';
         if (which === 'metrics') openAdminMetrics();
       }
+      var discoveryPanel = document.getElementById('admin-panel-discovery');
+      if (discoveryPanel) {
+        discoveryPanel.hidden = which !== 'discovery';
+        if (which === 'discovery') openAdminDiscovery();
+      }
       var assistantPanel = document.getElementById('admin-panel-assistant');
       if (assistantPanel) {
         assistantPanel.hidden = which !== 'assistant';
@@ -1531,6 +1536,16 @@
     var panel = document.getElementById('admin-panel-metrics');
     if (panel) window.NodeDeckMetricsPanel.open(panel);
   }
+  /* ---------- admin: read-only mDNS + SSDP discovery panel ----------
+     Pure helpers live in discovery-lib.js; this panel wires the toggle, the
+     announcement list (with provenance) and the propose flow against the
+     /api/v1/discovery namespace. Discovery is strictly read-only until the
+     operator explicitly proposes a service. */
+  function openAdminDiscovery() {
+    if (!window.NodeDeckDiscoveryPanel || !window.NodeDeckDiscoveryPanel.open) return;
+    var panel = document.getElementById('admin-panel-discovery');
+    if (panel) window.NodeDeckDiscoveryPanel.open(panel);
+  }
 
   /* ---------- admin: AI assistant panel (issue #52) ----------
      Pure helpers live in assistant-panel.js; this panel wires provider
@@ -1559,6 +1574,15 @@
     if (window.NodeDeckBoards.buildStudio) {
       window.NodeDeckBoards.buildStudio(document.getElementById('admin-panel-boards'));
     }
+    /* Issue #96: mirror board edits to the server for signed-in sessions and
+       adopt the stored layout on load (pull re-renders via onAfterRender). */
+    if (window.NodeDeckBoards.attachRemote && typeof window.fetch === 'function') {
+      var remote = window.NodeDeckBoards.attachRemote({ fetch: window.fetch.bind(window) });
+      if (remote) {
+        window.NodeDeckBoards.setRemote(remote);
+        remote.pull();
+      }
+    }
   }
   if (window.NodeDeckIntegrations && window.NodeDeckIntegrations.buildSettings) {
     window.NodeDeckIntegrations.buildSettings(document.getElementById('admin-panel-integrations'));
@@ -1568,6 +1592,9 @@
   }
   if (window.NodeDeckMetricsPanel && window.NodeDeckMetricsPanel.buildSettings) {
     window.NodeDeckMetricsPanel.buildSettings(document.getElementById('admin-panel-metrics'));
+  }
+  if (window.NodeDeckDiscoveryPanel && window.NodeDeckDiscoveryPanel.buildSettings) {
+    window.NodeDeckDiscoveryPanel.buildSettings(document.getElementById('admin-panel-discovery'));
   }
   if (window.NodeDeckAssistantPanel && window.NodeDeckAssistantPanel.buildSettings) {
     window.NodeDeckAssistantPanel.buildSettings(document.getElementById('admin-panel-assistant'));

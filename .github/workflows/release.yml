@@ -51,7 +51,7 @@ jobs:
 
       - name: Install Playwright
         run: |
-          pip install playwright
+          pip install -r requirements-smoke.txt
           playwright install --with-deps chromium
 
       - name: Browser smoke (playwright, deterministic stubs)

@@ -69,7 +69,12 @@
     }
   }
 
-  function save(cfg) {
+  /* Issue #96: server persistence for authenticated sessions. writeLocal is
+     the storage-only path (used by pull so adoption never echoes back);
+     save() mirrors every edit to an attached remote sync, fire-and-forget. */
+  var remoteSync = null;
+
+  function writeLocal(cfg) {
     try {
       root.localStorage.setItem(STORE_KEY, JSON.stringify(cfg));
       return true;
@@ -77,6 +82,61 @@
       return false;
     }
   }
+
+  function save(cfg) {
+    var ok = writeLocal(cfg);
+    if (ok && remoteSync && typeof remoteSync.push === 'function') {
+      try { remoteSync.push(cfg); } catch { /* sync errors must not break local saves */ }
+    }
+    return ok;
+  }
+
+  /* attachRemote({fetch, apiBase}) → {push, pull} or null when no fetch exists.
+     pull() adopts the stored layout (server wins) and re-renders via the
+     onAfterRender hook app.js installs; invalid/empty server configs degrade
+     to "keep what is on screen". fetch is injectable so vm tests drive it
+     without a browser. */
+  function attachRemote(opts) {
+    opts = opts || {};
+    var fetchFn = typeof opts.fetch === 'function' ? opts.fetch
+      : (typeof root.fetch === 'function' ? root.fetch.bind(root) : null);
+    if (!fetchFn) return null;
+    var apiBase = String(opts.apiBase || '/api/v1/boards');
+    /* A fetch implementation may throw synchronously (stub, CSP-blocked
+       request); wrap so both paths always settle as promises. */
+    function safeCall(url, init) {
+      try {
+        return Promise.resolve(fetchFn(url, init));
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    function push(cfg) {
+      return safeCall(apiBase, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: cfg })
+      }).then(function (r) { return Boolean(r && r.ok); }, function () { return false; });
+    }
+    function pull() {
+      return safeCall(apiBase).then(function (r) {
+        if (!r || !r.ok) return null;
+        return r.json();
+      }, function () { return null; }).then(function (data) {
+        if (!data || !data.config) return null;
+        var cfg = migrate(data.config);
+        if (!cfg.boards.length) return null;
+        writeLocal(cfg);
+        if (typeof NS.onAfterRender === 'function') {
+          try { NS.onAfterRender(); } catch { /* render errors must not break sync */ }
+        }
+        return cfg;
+      });
+    }
+    return { push: push, pull: pull };
+  }
+
+  function setRemote(remote) { remoteSync = remote || null; }
 
   function reset() {
     try { root.localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
@@ -687,4 +747,6 @@
   NS.buildStudio = buildStudio;
   NS.getCards = null;      /* set by app.js */
   NS.onAfterRender = null; /* set by app.js */
+  NS.attachRemote = attachRemote;
+  NS.setRemote = setRemote;
 })();

@@ -279,6 +279,108 @@ const MIGRATIONS = [
       db.exec("ALTER TABLE services ADD COLUMN probe_type TEXT NOT NULL DEFAULT 'http'");
     }
   }
+  ,
+  {
+    // Issue #97: notification adapters add ntfy/gotify/email channels. SQLite
+    // cannot widen a CHECK constraint in place, so rule_outbox is rebuilt with
+    // the five-channel constraint; existing rows carry over and both indexes
+    // are recreated (they live on the dropped table).
+    version: 10,
+    up(db) {
+      db.exec(
+        'CREATE TABLE rule_outbox_new (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+        'firing_id INTEGER REFERENCES rule_firings(id), ' +
+        'rule_id TEXT NOT NULL REFERENCES event_rules(id), ' +
+        'service_id TEXT, ' +
+        "channel TEXT NOT NULL CHECK (channel IN ('log', 'webhook', 'ntfy', 'gotify', 'email')), " +
+        "payload TEXT NOT NULL, " +
+        "status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'dead')), " +
+        'attempts INTEGER NOT NULL DEFAULT 0, ' +
+        'next_attempt_at TEXT NOT NULL, ' +
+        'last_error TEXT, ' +
+        'created_at TEXT NOT NULL, ' +
+        'delivered_at TEXT)'
+      );
+      db.exec('INSERT INTO rule_outbox_new SELECT * FROM rule_outbox');
+      db.exec('DROP TABLE rule_outbox');
+      db.exec('ALTER TABLE rule_outbox_new RENAME TO rule_outbox');
+      db.exec('CREATE UNIQUE INDEX idx_outbox_firing_channel ON rule_outbox (firing_id, channel)');
+      db.exec('CREATE INDEX idx_outbox_status_due ON rule_outbox (status, next_attempt_at)');
+    }
+  }
+  ,
+  {
+    // Issue #96: per-user saved board layouts. One row per user holding the
+    // sanitized config JSON; `shared` marks a layout any authenticated session
+    // may adopt as a default when it has no personal config.
+    version: 11,
+    up(db) {
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS user_boards (' +
+        'user TEXT PRIMARY KEY, ' +
+        'config TEXT NOT NULL, ' +
+        'shared INTEGER NOT NULL DEFAULT 0 CHECK (shared IN (0, 1)), ' +
+        'updated_at TEXT NOT NULL)'
+      );
+    }
+  }
+  ,
+  {
+    // Issue #95: remote agents enrol with a token whose SHA-256 hash is the
+    // only stored secret (plaintext is returned once, never persisted). Jobs
+    // form a bounded, deadline-bearing queue claimed exactly once per agent.
+    version: 12,
+    up(db) {
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS remote_agents (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+        'name TEXT NOT NULL UNIQUE, ' +
+        'token_hash TEXT NOT NULL, ' +
+        "status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'revoked')), " +
+        'capabilities TEXT NOT NULL DEFAULT \'[]\', ' +
+        'protocol_version INTEGER NOT NULL DEFAULT 1, ' +
+        'last_seen_at TEXT, ' +
+        'created_at TEXT NOT NULL, ' +
+        'approved_at TEXT, ' +
+        'revoked_at TEXT)'
+      );
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS agent_jobs (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+        'agent_id INTEGER NOT NULL REFERENCES remote_agents(id), ' +
+        'kind TEXT NOT NULL, ' +
+        'payload TEXT NOT NULL, ' +
+        "status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'claimed', 'done', 'failed', 'expired')), " +
+        'nonce TEXT, ' +
+        'issued_at TEXT, ' +
+        'expires_at TEXT NOT NULL, ' +
+        'created_at TEXT NOT NULL, ' +
+        'finished_at TEXT, ' +
+        'result TEXT)'
+      );
+      db.exec('CREATE INDEX idx_agent_jobs_agent_status ON agent_jobs (agent_id, status)');
+    }
+  },
+  {
+    // Issue #94: per-account TOTP MFA secrets and single-use recovery codes.
+    // totp_secret stays NULL for accounts without MFA so the default local
+    // login path is unchanged; recovery codes are stored hashed with a
+    // used_at stamp (consumed once), never in plain text. Re-enrolment drops
+    // pending codes when a new secret is issued.
+    version: 13,
+    up(db) {
+      db.exec(
+        'ALTER TABLE accounts ADD COLUMN totp_secret TEXT;' +
+        'CREATE TABLE IF NOT EXISTS account_recovery_codes (' +
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+        'account_id INTEGER NOT NULL REFERENCES accounts(id), ' +
+        'code_hash TEXT NOT NULL, ' +
+        'used_at TEXT)'
+      );
+      db.exec('CREATE INDEX idx_recovery_account ON account_recovery_codes (account_id)');
+    }
+  }
 ];
 
 module.exports = { openDatabase, runMigrations, getSchemaVersion, MIGRATIONS, DB_FILENAME };

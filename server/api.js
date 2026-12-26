@@ -11,11 +11,31 @@
 
 const fs = require('node:fs');
 const { redactObservation } = require('./assistantRedaction');
+const { sanitizeCspReport } = require('./static');
 
 const MAX_JSON_BODY_BYTES = 4096;
 const SESSION_COOKIE = 'nodedeck_session';
 const SESSION_TOKEN_RE = /^[a-f0-9]{64}$/;
 const VAULT_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+// Issue #98: CSP violation-report collection (report-only rollout). Bounded
+// body, per-IP rate limit; sanitized reports carry only the directive and a
+// query-free source URL — sensitive URIs are never logged.
+const CSP_REPORT_MAX_BYTES = 8192;
+const CSP_REPORT_WINDOW_MS = 60_000;
+const CSP_REPORT_MAX_PER_WINDOW = 10;
+const cspReportHits = new Map();
+
+function cspReportAllow(ip, now = Date.now()) {
+  const entry = cspReportHits.get(ip);
+  if (!entry || now - entry.start >= CSP_REPORT_WINDOW_MS) {
+    cspReportHits.set(ip, { start: now, count: 1 });
+    return true;
+  }
+  if (entry.count >= CSP_REPORT_MAX_PER_WINDOW) return false;
+  entry.count += 1;
+  return true;
+}
 
 const ROLES = {
   VIEWER: ['viewer', 'operator', 'admin'],
@@ -25,7 +45,7 @@ const ROLES = {
 
 // Issue #19 API namespaces routed by routeIssue19 below; issue #35 adds the
 // incidents namespace (lifecycle ops, uptime report, export, retention prune).
-const MODULE_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules', 'incidents', 'metrics', 'assistant']);
+const MODULE_NAMESPACES = new Set(['topology', 'discovery', 'actions', 'rules', 'incidents', 'metrics', 'assistant', 'boards', 'agents']);
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -254,7 +274,11 @@ function createApiRouter(deps) {
         // so an audit failure cannot leave an orphaned session row plus a
         // misleading error response.
         const result = deps.auth.withTransaction(() => {
-          const loginResult = deps.auth.login(String(body.username || ''), String(body.password || ''), ip);
+          // Issue #94: forward the optional second factor (TOTP code or a
+          // one-time recovery code) so MFA-enrolled accounts can complete.
+          const loginResult = deps.auth.login(String(body.username || ''), String(body.password || ''), ip, {
+            totpCode: body.totpCode, recoveryCode: body.recoveryCode
+          });
           deps.audit.record({
             actor: loginResult.account.username, action: 'login.success',
             target: loginResult.account.id, ip
@@ -286,6 +310,74 @@ function createApiRouter(deps) {
       return true;
     }
 
+    // --- Issue #98: CSP violation reports. Unauthenticated by necessity (the
+    // browser posts violations while the page loads), but size-capped and
+    // rate-limited per client IP; only sanitized directive + origin/path are
+    // audited, never full document URIs with query tokens.
+    if (parsed.pathname === '/api/v1/csp-report' && req.method === 'POST') {
+      const ip = clientIp(req);
+      if (!cspReportAllow(ip)) {
+        sendJson(res, 429, { error: 'Too many CSP reports' });
+        return true;
+      }
+      let body = null;
+      try { body = await readJsonBody(req, CSP_REPORT_MAX_BYTES); } catch { /* oversized/malformed: ack silently */ }
+      const clean = sanitizeCspReport(body);
+      if (clean && clean.directive) {
+        deps.audit.record({ actor: 'anonymous', action: 'csp.report', ip });
+      }
+      res.writeHead(204).end();
+      return true;
+    }
+
+    // --- Remote agent protocol (issue #95) ---------------------------------
+    // Agents initiate outbound polls; there is no inbound listener. These two
+    // endpoints authenticate with the agent's enrollment token instead of a
+    // browser session, so they run before the session gate below. Kiosk mode
+    // and revoked/incompatible credentials fail closed inside the registry.
+    if (parsed.pathname === '/api/v1/agent/poll' || parsed.pathname === '/api/v1/agent/report') {
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { error: 'Agent endpoints support POST only' });
+        return true;
+      }
+      if (kioskEnabled) {
+        sendJson(res, 403, { error: 'Kiosk mode is read-only; remote agents are disabled.' });
+        return true;
+      }
+      if (!deps.agentRegistry) {
+        sendJson(res, 501, { error: 'Remote agent protocol is not wired' });
+        return true;
+      }
+      let body;
+      try {
+        body = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+      } catch {
+        sendJson(res, 400, { error: 'Malformed agent request' });
+        return true;
+      }
+      const token = String(body.token || req.headers['x-agent-token'] || '');
+      const isPoll = parsed.pathname === '/api/v1/agent/poll';
+      try {
+        const result = isPoll
+          ? deps.agentRegistry.poll(token, body)
+          : deps.agentRegistry.report(token, body);
+        deps.audit.record({
+          actor: 'remote-agent',
+          action: isPoll ? 'agent.poll' : 'agent.report',
+          target: result.agentName || null,
+          detail: { ok: true },
+          ip: clientIp(req)
+        });
+        sendJson(res, 200, result);
+      } catch (error) {
+        const status = error.code === 'UNKNOWN_TOKEN' || error.code === 'REVOKED' ? 401
+          : error.code === 'PROTOCOL_INCOMPATIBLE' ? 409
+          : 400;
+        sendJson(res, status, { error: error.code || 'AGENT_ERROR', message: error.message });
+      }
+      return true;
+    }
+
     // --- Everything below requires an authenticated session ---
     if (parsed.pathname.startsWith('/api/')) {
       if (!account) {
@@ -294,6 +386,27 @@ function createApiRouter(deps) {
       }
       if (kioskEnabled && mutating && parsed.pathname !== '/api/v1/logout') {
         sendJson(res, 403, { error: 'Kiosk mode is read-only.' });
+        return true;
+      }
+
+      // --- Account MFA enrolment (issue #94) ---
+      if (parsed.pathname === '/api/v1/account/mfa') {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { mfaEnabled: deps.auth.mfaEnabled(account.id) });
+          return true;
+        }
+        if (req.method === 'POST') {
+          const result = deps.auth.enableTotp(account.id);
+          deps.audit.record({
+            actor: account.username, action: 'account.mfa.enable',
+            target: account.id, ip: clientIp(req)
+          });
+          // The secret and recovery codes are shown exactly once in this
+          // response; the database only stores the secret plus code hashes.
+          sendJson(res, 200, result);
+          return true;
+        }
+        sendJson(res, 405, { error: 'Method not allowed.' });
         return true;
       }
 
@@ -430,6 +543,36 @@ function createApiRouter(deps) {
         return true;
       }
 
+      // --- Notification test delivery (issue #97), admin-only ---
+      if (parsed.pathname === '/api/v1/notify/test' && req.method === 'POST') {
+        if (!ROLES.ADMIN.includes(account.role)) {
+          sendJson(res, 403, { error: 'Admin role required for notification testing' });
+          return true;
+        }
+        let raw = '';
+        let overflow = false;
+        req.on('data', (chunk) => {
+          raw += chunk;
+          if (raw.length > 4096) { overflow = true; req.destroy(); }
+        });
+        req.on('end', () => {
+          if (overflow) return;
+          let body;
+          try { body = JSON.parse(raw || '{}'); } catch { body = {}; }
+          const channel = typeof body.channel === 'string' ? body.channel.trim() : '';
+          if (!deps.notifier || !deps.notifier.channelNames().includes(channel)) {
+            sendJson(res, 400, { error: 'Unknown notification channel', channels: deps.notifier ? deps.notifier.channelNames() : [] });
+            return;
+          }
+          const entry = { title: 'NodeDeck test delivery', body: { message: 'Test delivery from NodeDeck — safe to ignore.' } };
+          deps.notifier.testDelivery(channel, entry).then((result) => {
+            deps.audit.record({ actor: account.username, action: 'notify.test', target: channel, ip: clientIp(req) });
+            sendJson(res, 200, result); // success/failure in redacted form (#97)
+          });
+        });
+        return true;
+      }
+
       // --- Credential vault (issue #16), admin-only ---
       const vaultMatch = /^\/api\/v1\/vault\/([^/]+)$/.exec(parsed.pathname);
       const vaultTestMatch = /^\/api\/v1\/vault\/([^/]+)\/test$/.exec(parsed.pathname);
@@ -553,7 +696,13 @@ function createApiRouter(deps) {
     actions: require('./routers/actions').routeActions,
     rules: require('./routers/rules').routeRules,
     incidents: require('./routers/incidents').routeIncidents,
-    metrics: require('./routers/metrics').routeMetrics
+      metrics: require('./routers/metrics').routeMetrics
+      ,
+      // Issue #96: per-user saved board layouts (/api/v1/boards).
+      boards: require('./routers/boards').routeBoard
+      ,
+      // Issue #95: controller-side agent administration (/api/v1/agents).
+      agents: require('./routers/agents').routeAgents
   };
 
   async function routeIssue19(req, res, parsed, account) {

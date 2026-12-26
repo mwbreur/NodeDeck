@@ -241,12 +241,29 @@ later extension, not a setup requirement.
 | `NODEDECK_METRICS_SERVICE_ID` | `host-agent` | Service id stored for collected metric rows |
 | `NODEDECK_BENCH_TIERS` | `small,medium,large` | Comma-separated tiers run by `npm run bench` scale benchmark (issue #39) |
 | `NODEDECK_BENCH_OUT` | `reports/baseline.json` | JSON baseline report path written by the benchmark |
+| `NODEDECK_CSP_EXTRA_ORIGINS` | empty | Comma-separated extra origins appended to the Content-Security-Policy allowlist (issue #98) |
+| `NODEDECK_CSP_REPORT_ONLY` | off | `1`/`true` ships the tightened CSP report-only and POSTs violations to `/api/v1/csp-report` instead of enforcing (issue #98) |
+| `NODEDECK_NTFY_URL` | empty | Base URL of the ntfy delivery adapter; notifications are sent only when set (issue #97) |
+| `NODEDECK_NTFY_TOPIC` | `nodedeck` | Default ntfy topic per channel entry |
+| `NODEDECK_NTFY_PRIORITY` | unset | Numeric ntfy priority override (Urgent/High/… as integer) |
+| `NODEDECK_NTFY_TOKEN` | null | Bearer token for ntfy; the vault secret `notify-ntfy-token` takes precedence |
+| `NODEDECK_GOTIFY_URL` | empty | Base URL of the Gotify delivery adapter (issue #97) |
+| `NODEDECK_GOTIFY_PRIORITY` | unset | Numeric Gotify priority override |
+| `NODEDECK_GOTIFY_TOKEN` | null | App token for Gotify; the vault secret `notify-gotify-token` takes precedence |
+| `NODEDECK_SMTP_HOST` | empty | SMTP relay host; the email adapter activates only when set (issue #97) |
+| `NODEDECK_SMTP_PORT` | `587` | SMTP port |
+| `NODEDECK_SMTP_STARTTLS` | on | Set `false` to disable STARTTLS negotiation |
+| `NODEDECK_SMTP_USER` | null | SMTP username for AUTH |
+| `NODEDECK_SMTP_PASS` | null | SMTP password; the vault secret `notify-smtp-password` takes precedence |
+| `NODEDECK_SMTP_FROM` | empty | Envelope sender address |
+| `NODEDECK_SMTP_TO` | empty | Comma-separated recipient addresses |
+| `NODEDECK_AGENT_DISCOVERY_CIDRS` | empty | Comma-separated CIDR/IP allowlist bounding remote-agent auto-discovery probes (issue #95) |
 
 Persistence is SQLite via Node's built-in `node:sqlite` module — no external
 dependencies. The schema is versioned: a `schema_migrations` table records
 applied versions, each migration runs inside its own transaction, and a failing
 migration rolls back completely so the database stays at the previous version.
-Current schema version: 9.
+Current schema version: 13.
 
 - v1: `services`, bounded `history_samples`, `meta`
 - v2: `accounts`, `sessions`, `vault_entries`, `audit_log`
@@ -272,6 +289,18 @@ Current schema version: 9.
 - v9: adds `probe_type` to `services` (issue #65 typed probes): TEXT NOT NULL
   DEFAULT 'http', so legacy rows keep reading as HTTP and entries may set
   `probeType` to `http`, `tcp` or `dns`.
+- v10: rebuilds `rule_outbox` (issue #97) — the channel CHECK widens to
+  `log`, `webhook`, `ntfy`, `gotify`, `email`; rows are copied into the new
+  table and the old one dropped, keeping the unique (firing_id, channel)
+  index for idempotent enqueue plus a (status, next_attempt_at) due-index.
+- v11: adds `user_boards` (issue #96) — one row per user holding the saved
+  board-layout config JSON with a `shared` flag so any authenticated session
+  may adopt a shared layout as its default.
+- v12: adds `remote_agents` and `agent_jobs` (issue #95) — agent enrolment
+  stores only the SHA-256 hash of the enrol token; jobs form a bounded,
+  deadline-bearing queue claimed exactly once per agent.
+- v13: adds `accounts.totp_secret` and `account_recovery_codes` (issue #94) —
+  optional TOTP MFA for local accounts with single-use, hashed recovery codes.
 
 Configuration semantics: when `config/services.json` is mounted, it is
 validated and seeded into the database; editing the file (mtime change)

@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Keeps requirements-smoke.txt (Playwright pin, issue #100) current via PRs.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+
+  # Keeps action SHAs/pins in workflows current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3

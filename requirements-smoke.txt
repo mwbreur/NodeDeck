@@ -1,0 +1,10 @@
+# Pinned browser-smoke dependencies (issue #100). Both .github/workflows/ci.yml
+# and .github/workflows/release.yml install from this file so the Playwright
+# environment is reproducible across runs and releases.
+#
+# Upgrade process: bump the pin deliberately in a PR, run the full Browser
+# smoke pass (tests/smoke.py) on the new version, verify it passes, then merge.
+# .github/dependabot.yml opens monthly upgrade PRs; nothing installs floating
+# versions at build time.
+
+playwright==1.66.1

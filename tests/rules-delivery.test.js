@@ -75,7 +75,8 @@ describe('delivery params at save time (#30)', () => {
   it('refuses unknown channels, url-less webhooks, bad urls and negative bounds', () => {
     const env = withEngine();
     const badSpecs = [
-      { name: 'bad-channel', metric: 'state', operator: 'eq', threshold: 'down', params: { channel: 'email' } },
+      // #97 makes 'email' a first-class channel; the unknown-channel probe moves to a name no release will ever register.
+      { name: 'bad-channel', metric: 'state', operator: 'eq', threshold: 'down', params: { channel: 'pager-dance' } },
       { name: 'webhook-no-url', metric: 'state', operator: 'eq', threshold: 'down', params: { channel: 'webhook' } },
       { name: 'webhook-bad-url', metric: 'state', operator: 'eq', threshold: 'down', params: { channel: 'webhook', url: 'ftp://hooks.example.test/hook' } },
       { name: 'negative-cooldown', metric: 'state', operator: 'eq', threshold: 'down', params: { cooldown_ms: -5 } },

@@ -42,7 +42,7 @@ const { createAssistantFeedback } = require('./assistantFeedback');
 const { createAssistantCapacity } = require('./assistantCapacity');
 const { parseEnvInteger, parseEnvString } = require('./env');
 const { createSelfTest } = require('./selftest');
-const { serveStatic } = require('./static');
+const { serveStatic, configureCsp } = require('./static');
 const {
   BackupError,
   MAX_IMPORT_BYTES,
@@ -72,6 +72,10 @@ const BACKUP_INTERVAL_MS = parseEnvInteger('NODEDECK_BACKUP_INTERVAL_MS', proces
 // Issue #16: session lifetime, kiosk (read-only) mode, vault encryption key.
 const SESSION_TTL_MS = parseEnvInteger('NODEDECK_SESSION_TTL_MS', process.env.NODEDECK_SESSION_TTL_MS, { min: 1, fallback: 43_200_000 });
 const KIOSK_MODE = process.env.NODEDECK_KIOSK === '1' || process.env.NODEDECK_KIOSK === 'true';
+// Issue #98: administrator-managed CSP origin allowlist and report-only rollout.
+const CSP_EXTRA_ORIGINS = (process.env.NODEDECK_CSP_EXTRA_ORIGINS || '')
+  .split(',').map((value) => value.trim()).filter(Boolean);
+const CSP_REPORT_ONLY = process.env.NODEDECK_CSP_REPORT_ONLY === '1' || process.env.NODEDECK_CSP_REPORT_ONLY === 'true';
 const SECRET_KEY = process.env.NODEDECK_SECRET_KEY || '';
 
 // Issue #33: host metrics polling of the integration agent (opt-in, off by
@@ -174,7 +178,36 @@ async function main() {
   // the notifier; the outbox queue separates side effects from evaluation.
   const auditInstance = createAudit({ db });
   const outboxInstance = createOutbox({ db });
-  const notifier = createNotifier({ outbox: outboxInstance, audit: auditInstance });
+  // Issue #97: admin channel config for ntfy/Gotify/email. Non-secret settings
+  // ride env; secrets are read from the encrypted vault first (names below),
+  // falling back to env so compose deployments keep working. The getter is
+  // lazy — it runs at dispatch time, after the vault instance exists.
+  const vaultSecret = (name) => {
+    try { return vaultInstance.decrypt(name); } catch { return null; }
+  };
+  const channelConfig = () => ({
+    ntfy: {
+      url: process.env.NODEDECK_NTFY_URL || '',
+      topic: process.env.NODEDECK_NTFY_TOPIC || 'nodedeck',
+      priority: Number(process.env.NODEDECK_NTFY_PRIORITY) || undefined,
+      token: vaultSecret('notify-ntfy-token') || process.env.NODEDECK_NTFY_TOKEN || null
+    },
+    gotify: {
+      url: process.env.NODEDECK_GOTIFY_URL || '',
+      priority: Number(process.env.NODEDECK_GOTIFY_PRIORITY) || undefined,
+      token: vaultSecret('notify-gotify-token') || process.env.NODEDECK_GOTIFY_TOKEN || null
+    },
+    email: {
+      host: process.env.NODEDECK_SMTP_HOST || '',
+      port: Number(process.env.NODEDECK_SMTP_PORT) || 587,
+      startTLS: process.env.NODEDECK_SMTP_STARTTLS !== 'false',
+      user: process.env.NODEDECK_SMTP_USER || null,
+      pass: vaultSecret('notify-smtp-password') || process.env.NODEDECK_SMTP_PASS || null,
+      from: process.env.NODEDECK_SMTP_FROM || '',
+      to: (process.env.NODEDECK_SMTP_TO || '').split(',').map((s) => s.trim()).filter(Boolean)
+    }
+  });
+  const notifier = createNotifier({ outbox: outboxInstance, audit: auditInstance, channelConfig });
 
   // Issue #35: incident lifecycle derived from sustained failure/recovery
   // transitions of persisted samples; lifecycle ops audit through the shared
@@ -388,6 +421,21 @@ async function main() {
   assistant.rateLimit = createAssistantRateLimit({});
   assistant.feedback = createAssistantFeedback({ db });
 
+  // Issue #96: server-side per-user board layouts (user_boards, migration v11).
+  const boardsInstance = require('./boardsStore').createBoardsStore({ db });
+
+  // Issue #95: remote-agent protocol. Discovery stays controller-gated: the
+  // CIDR allowlist comes from NODEDECK_AGENT_DISCOVERY_CIDRS (comma-separated)
+  // and an agent without it cannot be granted the discovery capability.
+  const agentRegistry = require('./agentRegistry').createAgentRegistry({
+    db,
+    audit: (action, target, detail) => auditInstance.record({ actor: 'controller', action, target, detail }),
+    approvedCidrs: String(process.env.NODEDECK_AGENT_DISCOVERY_CIDRS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  });
+
   const api = createApiRouter({
     version: VERSION,
     getServices: () => services,
@@ -411,6 +459,9 @@ async function main() {
     assistant,
     audit: auditInstance,
     outbox: outboxInstance,
+    notifier, // #97: admin test-delivery action (POST /api/v1/notify/test)
+    boards: boardsInstance, // #96: per-user saved board layouts (GET/POST/DELETE /api/v1/boards)
+    agentRegistry, // #95: remote-agent enrol/approve/revoke/poll protocol
     diagnostics: diagnosticsInstance,
     kiosk: KIOSK_MODE,
     sessionTtlMs: SESSION_TTL_MS
@@ -422,6 +473,15 @@ async function main() {
     keep: BACKUP_KEEP,
     openDbFactory: () => openDatabase(DATA_DIR),
     appVersion: VERSION
+  });
+
+  // Issue #98: least-privilege CSP — allowed origins are derived from the
+  // configured service URLs plus the admin env allowlist; invalid entries are
+  // dropped by configureCsp and never reach the header.
+  configureCsp({
+    extraOrigins: CSP_EXTRA_ORIGINS,
+    reportOnly: CSP_REPORT_ONLY,
+    originCollector: () => store.listServices().map((service) => service.url)
   });
 
   const server = http.createServer(createRequestHandler(api, serveStatic));

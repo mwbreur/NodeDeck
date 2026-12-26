@@ -860,3 +860,25 @@ body[data-theme='synth'][data-fx='on'] .bg-horizon {
     body[data-fx='on']::before, body[data-fx='on']::after { animation: none !important; }
     .theme-card { transition: none; }
 }
+
+/* ============================================================
+   Read-only mDNS + SSDP discovery panel.
+   Dark-theme conventions: orange focus rings (--thread family),
+   violet secondary accents, provenance badges per source.
+   ============================================================ */
+.disc-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin: 0 0 12px; cursor: pointer; }
+.disc-toggle input[type="checkbox"] { accent-color: rgba(255, 138, 61, .8); width: 15px; height: 15px; }
+.disc-toggle input[type="checkbox"]:focus-visible { outline: 2px solid rgba(255, 138, 61, .5); outline-offset: 2px; }
+.disc-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.disc-list:empty { display: none; }
+.disc-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: rgba(255, 255, 255, .02); font-size: 12px; }
+.disc-row.is-proposed { border-color: rgba(251, 191, 36, .35); }
+.disc-badge { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); }
+.disc-badge-mdns { border-color: rgba(167, 139, 250, .45); color: var(--cyan-bright); }
+.disc-badge-ssdp { border-color: rgba(255, 138, 61, .45); color: var(--thread); }
+.disc-name { font-weight: 600; color: var(--text); }
+.disc-addr { font-family: var(--font-mono); color: var(--muted); }
+.disc-svc { color: var(--faint); }
+.disc-last { color: var(--faint); margin-left: auto; }
+.disc-propose { margin-left: 8px; }
+.disc-row .admin-btn:disabled { opacity: .55; cursor: default; }
