@@ -5,7 +5,34 @@ All notable changes to NodeDeck are documented here. The format follows
 Releases are cut from `main` after `scripts/release-gate.js` passes (lint +
 vitest + Playwright smoke + static assertions); pushing a `v*` tag publishes
 multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
-release procedure in [RELEASE.md](RELEASE.md). Dates are tag-cut dates.
+  release procedure in [RELEASE.md](RELEASE.md). Dates are tag-cut dates.
+
+## [1.1.6] — 2026-12-26
+
+### Added
+- **Layout preset dimension (Admin ▸ Theme)** — five full-page arrangements
+  beside the theme picker, persisted in `localStorage['nodedeck.preset']` and
+  applied pre-paint via `data-layout`: *Bento Telemetry* (asymmetric widget
+  grid), *Columns* (kanban flow grouped by host), *Multipane* (3-pane
+  newspaper hub), *Minimal* (zen startpage with live clock) and *Terminal/TUI*
+  (phosphor console: ASCII banner, CONSOLE bar, sticky CLI, `ls`-style service
+  rows). Guarded JS hooks move real DOM — no rebuilds — and Reset restores
+  the pristine layout.
+- **Total chrome pass** — every preset styles header/brand, hero title, stat
+  chips, pills & board bar, admin tabs, command palette and footer in its own
+  voice (glass · workbench · newsprint · zen · phosphor).
+- **Surface identity pass** — every object carries the preset's border/line
+  language (search & topology inputs, IP chips, status tags, topology frame,
+  admin modal), and the animated network topology is re-skinned per layout via
+  scoped CSS over its SVG classes: terminal gets square phosphor nodes with
+  dashed amber inferred links; minimal hides service lists for a pure
+  names-and-edges map. Terminal cards are fully TUI (`[name]` brackets,
+  `[ip]` chips, mono uppercase status tags).
+- Per-preset chrome/object/topology coverage assertions in
+  `tests/layouts.test.js`.
+
+### Changed
+- Service-worker cache purged via `nd-v11`; `layouts.css` served at `?v=8`.
 
 ## [1.1.4] — 2026-12-26
 
