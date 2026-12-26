@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v9';
+var VERSION = 'nd-v10';
 var CORE = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ var CORE = [
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
   './style.css?v=19',
-  './layouts.css?v=6',
+  './layouts.css?v=7',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=1',

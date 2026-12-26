@@ -239,14 +239,14 @@ describe('columns compatibility', () => {
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
   });
-  it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* P5 bumped layouts.css ?v=5→6 and app.js ?v=35→36 and purged via nd-v9
-       (SKILL §5); the columns entry stays verbatim at v=1. */
-    expect(swSrc).toContain("var VERSION = 'nd-v9';");
-    expect(swSrc).toContain("'./layouts.css?v=6'");
-    expect(swSrc).toContain("'./columns-groups.js?v=1'");
-    expect(swSrc).toContain("'./app.js?v=36'");
-  });
+ it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
+    /* P6 bumped layouts.css ?v=6→7 and purged via nd-v10 (SKILL §5);
+       the columns entry stays verbatim at v=1. */
+    expect(swSrc).toContain("var VERSION = 'nd-v10';");
+    expect(swSrc).toContain("'./layouts.css?v=7'");
+   expect(swSrc).toContain("'./columns-groups.js?v=1'");
+   expect(swSrc).toContain("'./app.js?v=36'");
+ });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");
   });
@@ -525,6 +525,21 @@ describe('app.js terminal hooks are layout-guarded with full teardown', () => {
     expect(appSrc).toMatch(/if \(e\.key === 'ArrowDown' \|\| e\.key === 'ArrowUp'\) \{/);
     expect(appSrc).toMatch(/gridCards\.filter\(function \(card\) \{ return !card\.classList\.contains\('is-hidden'\); \}\)/);
     expect(appSrc).toContain('act === searchInput'); /* search Esc behaviour untouched */
-    expect(appSrc).toMatch(/if \(!isTerminalLayout\(\)\) return;/);
+   expect(appSrc).toMatch(/if \(!isTerminalLayout\(\)\) return;/);
+ });
+});
+
+describe('chrome pass — every preset looks like what it is described as', () => {
+  it('every preset styles header · hero title · admin tabs · palette · footer and shapes its cards', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'layouts.css'), 'utf8');
+    const presets = ['bento', 'columns', 'multipane', 'minimal', 'terminal'];
+    const chromeSelectors = ['.site-header', '.hero-title', '.admin-tab', '.pal', '.site-footer'];
+    presets.forEach((p) => {
+      chromeSelectors.forEach((sel) => {
+        expect(css, `layout ${p} must style ${sel}`).toContain(`[data-layout="${p}"] ${sel}`);
+      });
+      /* services/cards keep their per-preset form (bento/columns/minimal/terminal .card, multipane launch-item) */
+      expect(css, `layout ${p} must shape its cards`).toMatch(new RegExp(`\\[data-layout="${p}"\\] (\\.card|\\.launch-item)`));
+    });
   });
 });
