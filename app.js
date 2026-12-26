@@ -1503,6 +1503,180 @@
     syncPaneDigest();
   }
 
+  /* ---------- Minimal zen startpage (P4): layout-guarded zen/clock/tile hooks ----
+     While data-layout="minimal" is active:
+     - A slim .zenbar directly below the hero carries a centered live clock plus
+       the REAL #search-input (.search label) and #filter-pills elements MOVED into
+       it — never rebuilt — so instant search dispatches through the existing input
+       listener → currentQuery → applyFilters() and pills keep their click →
+       currentFilter path (SKILL §4 rule 6: no parallel filter implementation).
+       The ⌘K palette, ⟳ Refresh and ⧉ Digest stay untouched in their own slots.
+     - Secondary sections (#topology, #projects, #downloads) collapse into native
+       <details class="zen-drawer"> fallbacks — real children MOVED in, every id
+       survives, summary label generated (no-JS toggle safety, SKILL §4 rule 8).
+     - Service cards are stamped data-min-tip (description · IP read from the card's
+       own DOM) which layouts.css surfaces as a hover tooltip; the live status dot
+       rides the existing .card-status + probe poller machinery unchanged.
+     Every other layout strips all of it: the clock interval is cleared, .zenbar and
+     the drawers are removed, search + pills return to their recorded .controls slots
+     and the pristine main.page child order is restored — no timer or DOM leaks
+     across layout swaps. */
+  var ZEN_DRAWER_SECTIONS = [
+    { sel: '#topology', label: 'Network topology' },
+    { sel: '#projects', label: 'GitHub feed' },
+    { sel: '#downloads', label: 'Tools & downloads' }
+  ];
+  /* Pristine main.page child order captured while nothing is generated yet, so the
+     strip path can restore the default DOM ordering exactly (columns pattern). */
+  var minimalBaseOrder = null;
+  /* Recorded home slots of the .search label and #filter-pills inside their
+     .controls row, restored verbatim on teardown. */
+  var minimalSearchHome = null;
+  var minimalPillHome = null;
+  /* setInterval handle for the centered clock — assigned only while null and
+     cleared on every non-minimal pass, so no timer leaks across swaps. */
+  var minimalClockTimer = null;
+
+  function isMinimalLayout() {
+    return document.documentElement && document.documentElement.getAttribute('data-layout') === 'minimal';
+  }
+
+  function padZen(n) { return n < 10 ? '0' + n : String(n); }
+  function tickZenClock(el) {
+    var now = new Date();
+    el.textContent = padZen(now.getHours()) + ':' + padZen(now.getMinutes()) + ':' + padZen(now.getSeconds());
+  }
+
+  /* Full teardown: interval cleared, generated bar/drawers dropped, real elements
+     MOVED back to their recorded slots — runs on every non-minimal layout. */
+  function teardownMinimalZen() {
+    if (minimalClockTimer !== null) { clearInterval(minimalClockTimer); minimalClockTimer = null; }
+    var page = document.querySelector('main.page');
+    if (!page) { minimalBaseOrder = null; minimalSearchHome = null; minimalPillHome = null; return; }
+    /* Drop the generated zen bars (their clock elements go with them). */
+    Array.prototype.slice.call(page.querySelectorAll('.zenbar')).forEach(function (bar) { bar.remove(); });
+    /* Restore the search label + host pills into their recorded .controls slots. */
+    var searchEl = page.querySelector('.search');
+    if (searchEl && minimalSearchHome && searchEl.parentNode !== minimalSearchHome.parent) {
+      minimalSearchHome.parent.insertBefore(searchEl, minimalSearchHome.parent.children[minimalSearchHome.index] || null);
+    }
+    var pillsEl = document.getElementById('filter-pills');
+    if (pillsEl && minimalPillHome && pillsEl.parentNode !== minimalPillHome.parent) {
+      minimalPillHome.parent.insertBefore(pillsEl, minimalPillHome.parent.children[minimalPillHome.index] || null);
+    }
+    /* Unwrap the drawers: move every real child back into its section, drop summary. */
+    Array.prototype.slice.call(page.querySelectorAll('.zen-drawer')).forEach(function (drawer) {
+      var sec = page.querySelector(drawer.getAttribute('data-min-target')) || page; /* sel strings are fixed constants */
+      var summary = drawer.querySelector('summary');
+      Array.prototype.slice.call(drawer.children).forEach(function (child) {
+        if (child !== summary) sec.appendChild(child); /* MOVES — ids/attrs survive */
+      });
+      if (summary) summary.remove();
+      drawer.remove();
+    });
+    /* Restore the pristine ordering captured before the first wrap. */
+    if (minimalBaseOrder) {
+      minimalBaseOrder.forEach(function (el) { if (page.contains(el)) page.appendChild(el); });
+    }
+    minimalBaseOrder = null;
+    minimalSearchHome = null;
+    minimalPillHome = null;
+  }
+
+  function syncMinimalZen() {
+    var page = document.querySelector('main.page');
+    if (!page) return;
+    var bars = Array.prototype.slice.call(page.querySelectorAll('.zenbar'));
+    var drawers = Array.prototype.slice.call(page.querySelectorAll('.zen-drawer'));
+    if (!isMinimalLayout()) {
+      if (!bars.length && !drawers.length && minimalClockTimer === null && !minimalSearchHome && !minimalPillHome) return; /* DOM already pristine */
+      teardownMinimalZen();
+      return;
+    }
+    /* Capture the pristine page order + control home slots only while nothing is
+       generated yet (fresh render, admin innerHTML swap, first activation). */
+    if (!bars.length && !drawers.length) {
+      minimalBaseOrder = Array.prototype.slice.call(page.children);
+      var searchEl0 = page.querySelector('.search');
+      if (searchEl0 && searchEl0.parentNode) {
+        minimalSearchHome = { parent: searchEl0.parentNode, index: Array.prototype.slice.call(searchEl0.parentNode.children).indexOf(searchEl0) };
+      }
+      var pillsEl0 = document.getElementById('filter-pills');
+      if (pillsEl0 && pillsEl0.parentNode) {
+        minimalPillHome = { parent: pillsEl0.parentNode, index: Array.prototype.slice.call(pillsEl0.parentNode.children).indexOf(pillsEl0) };
+      }
+    }
+    /* Build the slim zen bar once; it sits directly below the hero, above the fold. */
+    var bar = bars.length ? bars[0] : null;
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'zenbar';
+      var servicesEl = document.getElementById('services');
+      if (servicesEl && servicesEl.parentNode === page) page.insertBefore(bar, servicesEl);
+      else page.appendChild(bar);
+    }
+    /* Centered live clock — setInterval created once per activation, torn down above. */
+    var clock = bar.querySelector('.minimal-clock');
+    if (!clock) {
+      clock = document.createElement('span');
+      clock.className = 'minimal-clock';
+      clock.setAttribute('role', 'timer');
+      clock.setAttribute('aria-label', 'Local time');
+      bar.insertBefore(clock, bar.firstChild);
+      tickZenClock(clock);
+    }
+    if (minimalClockTimer === null) {
+      var liveClock = clock;
+      minimalClockTimer = setInterval(function () { tickZenClock(liveClock); }, 1000);
+    }
+    /* MOVE the real search field + host pills into the bar — same elements with the
+       same listeners: input → currentQuery → applyFilters(), pill → currentFilter. */
+    var searchEl = page.querySelector('.search');
+    if (searchEl && searchEl.parentNode !== bar) bar.appendChild(searchEl);
+    var pillsEl = document.getElementById('filter-pills');
+    if (pillsEl && pillsEl.parentNode !== bar) bar.appendChild(pillsEl);
+    /* Collapse secondary sections into native <details> drawers — children MOVED,
+       never duplicated; the summary label is the only generated markup inside. */
+    ZEN_DRAWER_SECTIONS.forEach(function (row) {
+      var sec = page.querySelector(row.sel);
+      if (!sec) return;
+      if (sec.querySelector('.zen-drawer')) return; /* already collapsed */
+      var drawer = document.createElement('details');
+      drawer.className = 'zen-drawer';
+      drawer.setAttribute('data-min-target', row.sel); /* sel strings are fixed constants */
+      var summary = document.createElement('summary');
+      summary.textContent = row.label;
+      drawer.appendChild(summary);
+      Array.prototype.slice.call(sec.children).forEach(function (child) { drawer.appendChild(child); }); /* MOVES — ids survive */
+      sec.appendChild(drawer);
+    });
+  }
+
+  /* ---------- Minimal icon tiles (P4): layout-guarded tooltip stamping ----------
+     Stamps data-min-tip (description · IP, read from the card's own DOM) on every
+     card while minimal is active; layouts.css turns it into a hover/focus tooltip
+     and reshapes cards into 64px icon-first squares. The live status dot is NOT
+     rebuilt — the existing .card-status element and probe poller keep driving it
+     (applyDot machinery). Every other layout strips the attribute again so the
+     default DOM stays pristine. */
+  function syncMinimalTiles() {
+    var minimal = isMinimalLayout();
+    gridCards.forEach(function (card) {
+      if (!minimal) {
+        if (card.hasAttribute('data-min-tip')) card.removeAttribute('data-min-tip');
+        return;
+      }
+      var parts = [];
+      var descEl = card.querySelector('.card-desc');
+      var ipEl = card.querySelector('.ip-chip');
+      var nameEl = card.querySelector('.card-name');
+      if (descEl) { var d = (descEl.textContent || '').trim(); if (d) parts.push(d); }
+      if (ipEl) { var i = (ipEl.textContent || '').trim(); if (i) parts.push(i); }
+      if (!parts.length && nameEl) { var n = (nameEl.textContent || '').trim(); if (n) parts.push(n); }
+      card.setAttribute('data-min-tip', parts.join(' · '));
+    });
+  }
+
   /* Recompute everything that depends on the current card DOM (counts, pills, tilt, status dots) */
   function refreshCards() {
     var grid = document.getElementById('card-grid');
@@ -1536,6 +1710,8 @@
     syncBentoTiles();
     syncColumnsGroups();
     syncMultipanePanes();
+    syncMinimalZen();
+    syncMinimalTiles();
     updateServiceCount();
     probeAll();
     applyFilters();

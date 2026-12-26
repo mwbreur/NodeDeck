@@ -140,11 +140,12 @@ describe('app.js bento render hook is layout-guarded', () => {
     expect(appSrc).toMatch(/if \(!bento\) \{[\s\S]*?removeAttribute\('data-primary'\)[\s\S]*?hostChip\.remove\(\)[\s\S]*?metricChip\.remove\(\)/);
   });
   it('runs the hook on every card-DOM recompute and surfaces probe metrics into .tile-metric', () => {
-    /* P2 inserted syncColumnsGroups() and P3 inserted syncMultipanePanes()
-       between the bento hook and the count recompute — assert the full chain
-       instead of adjacency (state changes are legitimate; ordering inside
-       refreshCards is still pinned, nothing weakened). */
-    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*syncMultipanePanes\(\);\s*\n\s*updateServiceCount\(\);/);
+    /* P2 inserted syncColumnsGroups(), P3 syncMultipanePanes() and P4
+       syncMinimalZen()/syncMinimalTiles() between the bento hook and the count
+       recompute — assert the full chain instead of adjacency (state changes are
+       legitimate; ordering inside refreshCards is still pinned, nothing
+       weakened). */
+    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*syncMultipanePanes\(\);\s*\n\s*syncMinimalZen\(\);\s*\n\s*syncMinimalTiles\(\);\s*\n\s*updateServiceCount\(\);/);
     expect(appSrc).toMatch(/card\.querySelector\('\.tile-metric'\)/);
     expect(appSrc).toMatch(/data-metric-state/);
     expect(appSrc).toMatch(/data-metric-latency/);
@@ -233,17 +234,18 @@ describe('columns compatibility', () => {
   it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
     expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
     const colsAt = htmlSrc.indexOf('columns-groups.js');
-    const appAt = htmlSrc.indexOf('app.js?v=34'); /* P3 cache-bust: app.js carries the multipane hook */
+    const appAt = htmlSrc.indexOf('app.js?v=35'); /* P4 cache-bust: app.js carries the minimal zen hook (P3 was v=34) */
     expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
   });
   it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* P3 bumped layouts.css + app.js cache-busts and purged via nd-v7 (SKILL §5). */
-    expect(swSrc).toContain("var VERSION = 'nd-v7';");
-    expect(swSrc).toContain("'./layouts.css?v=4'");
+    /* P4 bumped layouts.css ?v=4→5 and app.js ?v=34→35 and purged via nd-v8
+       (SKILL §5); the columns entry stays verbatim at v=1. */
+    expect(swSrc).toContain("var VERSION = 'nd-v8';");
+    expect(swSrc).toContain("'./layouts.css?v=5'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
-    expect(swSrc).toContain("'./app.js?v=34'");
+    expect(swSrc).toContain("'./app.js?v=35'");
   });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");
@@ -334,5 +336,106 @@ describe('multipane move integrity — query paths and ids', () => {
   it('no inline script or on* handler was introduced for the panes (server CSP is script-src self)', () => {
     expect(htmlSrc).not.toMatch(/<script[^>]*>\s*[^<\s]/); /* inline JS body */
     expect(htmlSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
+  });
+});
+
+/* ---- Minimal zen startpage (P4) — file-level regression guards. The zen
+   above-the-fold lives in scoped layouts.css rules plus the layout-guarded
+   syncMinimalZen()/syncMinimalTiles() hooks in app.js (real elements MOVED,
+   never rebuilt; search rides the existing applyFilters pipeline); these
+   assertions would have caught lost zen hiding, an unscoped tile rule, a leaked
+   clock interval across swaps, a parallel search implementation, drawers that
+   fail to unwrap, or cache-drifted assets. */
+describe('minimal zen above-the-fold hiding', () => {
+  it('hides the subnet banner, prose paragraphs and heavy dividers (scoped)', () => {
+    expect(cssSrc).toContain('[data-layout="minimal"] .hero-kicker'); /* "// INTERNAL NETWORK · 192.0.2.0/24" */
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.hero-sub/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.section-sub/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.topology-caption/);
+    expect(cssSrc).toContain('[data-layout="minimal"] .section-line { display: none; }');
+  });
+  it('every zen-bar/clock/drawer/tile rule stays scoped under the minimal selector', () => {
+    const codeLines = [];
+    let inBlock = false;
+    cssSrc.split('\n').forEach((l) => {
+      if (inBlock) { if (l.includes('*/')) inBlock = false; return; }
+      if (l.includes('/*')) { if (!l.includes('*/')) inBlock = true; return; }
+      codeLines.push(l);
+    });
+    const lines = codeLines.filter((l) =>
+      /* Selector-bearing tokens only — property lines inside a scoped block are
+         covered by the tile/zen assertions above, not re-checked per line. */
+      l.includes('.zenbar') || l.includes('.minimal-clock') || l.includes('.zen-drawer'));
+    expect(lines.length, 'no minimal zen rules found in layouts.css').toBeGreaterThan(0);
+    lines.forEach((l) => {
+      expect(l, `unscoped minimal rule: ${l}`).toMatch(/\[data-layout="minimal"\]/);
+    });
+  });
+});
+
+describe('minimal 64px icon tiles + tooltips', () => {
+  it('cards are 64px squares in an auto-fill tile grid; glyph centered, dot pinned', () => {
+    expect(cssSrc).toContain('--zen-tile: 64px');
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.card\s*\{[^}]*width: var\(--zen-tile\)[^}]*height: var\(--zen-tile\)/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] #card-grid\s*\{[^}]*minmax\(var\(--zen-tile\), 1fr\)/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.card-status\s*\{[^}]*position: absolute/);
+  });
+  it('hover tooltip content is sourced from the data-min-tip attribute (CSS-driven)', () => {
+    expect(cssSrc).toMatch(/content: attr\(data-min-tip\)/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.card:hover::after/);
+  });
+});
+
+describe('app.js minimal hooks are layout-guarded with full teardown', () => {
+  it('ships isMinimalLayout + syncMinimalZen + syncMinimalTiles in the refreshCards chain after multipane', () => {
+    expect(appSrc).toContain('function isMinimalLayout');
+    expect(appSrc).toContain('function syncMinimalZen');
+    expect(appSrc).toContain('function syncMinimalTiles');
+    expect(appSrc).toMatch(/syncMultipanePanes\(\);\s*\n\s*syncMinimalZen\(\);\s*\n\s*syncMinimalTiles\(\);\s*\n\s*updateServiceCount\(\);/);
+  });
+  it('clock interval is created once and cleared on every non-minimal pass (no leak across swaps)', () => {
+    expect(appSrc).toMatch(/if \(minimalClockTimer === null\) \{\s*\n\s*var liveClock = clock;\s*\n\s*minimalClockTimer = setInterval\(/);
+    expect(appSrc).toMatch(/if \(minimalClockTimer !== null\) \{ clearInterval\(minimalClockTimer\); minimalClockTimer = null; \}/);
+    /* the generated bar (with its clock element) is removed on teardown */
+    expect(appSrc).toMatch(/querySelectorAll\('\.zenbar'\)\)\.forEach\(function \(bar\) \{ bar\.remove\(\); \}/);
+  });
+  it('search reuses the existing filter machinery — real .search + pills MOVED into the zen bar, never rebuilt', () => {
+    expect(appSrc).toMatch(/bar\.appendChild\(searchEl\)/);
+    expect(appSrc).toMatch(/if \(pillsEl && pillsEl\.parentNode !== bar\) bar\.appendChild\(pillsEl\)/);
+    expect(appSrc).not.toContain("createElement('input')"); /* no parallel search field */
+    /* the single existing pipeline stays intact: input → currentQuery → applyFilters() */
+    expect(appSrc).toMatch(/searchInput\.addEventListener\('input'[\s\S]*?currentQuery = searchInput\.value\.trim\(\);\s*\n\s*applyFilters\(\);/);
+  });
+  it('secondary sections collapse into native <details> drawers with generated summaries (no-JS safe)', () => {
+    expect(appSrc).toMatch(/\{ sel: '#topology', label: 'Network topology' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#projects', label: 'GitHub feed' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#downloads', label: 'Tools & downloads' \}/);
+    expect(appSrc).toMatch(/drawer = document\.createElement\('details'\)/);
+    expect(appSrc).toMatch(/Array\.prototype\.slice\.call\(sec\.children\)\.forEach\(function \(child\) \{ drawer\.appendChild\(child\); \}/);
+  });
+  it('strip path unwraps drawers, restores control home slots and the pristine page order', () => {
+    expect(appSrc).toMatch(/if \(!isMinimalLayout\(\)\) \{[\s\S]*?teardownMinimalZen\(\)/);
+    expect(appSrc).toMatch(/minimalSearchHome\.parent\.insertBefore\(searchEl/);
+    expect(appSrc).toMatch(/minimalPillHome\.parent\.insertBefore\(pillsEl/);
+    expect(appSrc).toMatch(/minimalBaseOrder = null;\s*\n\s*minimalSearchHome = null;\s*\n\s*minimalPillHome = null;/);
+  });
+  it('tile tooltips stamp data-min-tip from the card\'s own desc + IP DOM and strip on every other layout', () => {
+    expect(appSrc).toMatch(/card\.setAttribute\('data-min-tip', parts\.join\(' · '\)\)/);
+    expect(appSrc).toMatch(/if \(!minimal\) \{[\s\S]*?removeAttribute\('data-min-tip'\)/);
+    /* status dot machinery untouched: the existing .card-status + poller keep driving it */
+    expect(appSrc).toContain("dot.className = 'card-status is-unknown';");
+  });
+});
+
+describe('minimal integrity — pills, palette and CSP', () => {
+  it('host pill click path and ⌘K/board/refresh/digest/topology ids stay intact for every layout', () => {
+    expect(appSrc).toContain("document.querySelectorAll('#filter-pills .pill')");
+    ['pal-open', 'board-bar', 'refresh-all', 'copy-digest', 'topology-svg'].forEach((id) =>
+      expect(htmlSrc, `#${id} missing`).toContain(`id="${id}"`));
+  });
+  it('no inline script or on* handler anywhere (server CSP is script-src self)', () => {
+    expect(htmlSrc).not.toMatch(/<script[^>]*>\s*[^<\s]/); /* inline JS body */
+    expect(htmlSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
+    expect(appSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
   });
 });

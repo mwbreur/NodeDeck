@@ -269,27 +269,110 @@
   [data-layout="multipane"] .pane { max-height: none; overflow-y: visible; }
 }
 
-/* ---- minimal — zen startpage (P4 refines clock/search/tiles) ---- */
-[data-layout="minimal"] .hero-kicker,
-[data-layout="minimal"] .hero-sub { display: none; }
+/* ---- minimal — zen startpage (P4 true zen refinement) ----
+   Above-the-fold: a slim .zenbar below the hero carries a centered live clock
+   plus the REAL #search-input (.search label) and #filter-pills elements (MOVED
+   by app.js syncMinimalZen, never rebuilt), so instant search dispatches through
+   the existing applyFilters pipeline. Verbose prose paragraphs (.hero-sub,
+   .section-sub, .topology-caption), the subnet banner (.hero-kicker — "//
+   INTERNAL NETWORK · 192.0.2.0/24") and heavy section dividers (.section-line)
+   are hidden; secondary sections (#topology, #projects, #downloads) collapse into
+   native <details class="zen-drawer"> fallbacks — toggleable without JS (SKILL §4
+   rule 8). Service cards become 64px icon-first square tiles: glyph centered,
+   live status dot pinned top-right (existing poller machinery), hover/focus
+   tooltip sourced from the data-min-tip attribute app.js stamps from each card's
+   own desc + IP DOM. Everything below is scoped under [data-layout="minimal"], so
+   the default flow stays byte-identical; all generated elements are stripped on
+   every other layout by the guarded hooks. */
+[data-layout="minimal"] { --zen-tile: 64px; } /* icon-first square tile edge */
+/* Zen above-the-fold: prose paragraphs, subnet banner and heavy dividers hidden. */
+[data-layout="minimal"] .hero-kicker,          /* "// INTERNAL NETWORK · 192.0.2.0/24" banner */
+[data-layout="minimal"] .hero-sub,
+[data-layout="minimal"] .section-sub,
+[data-layout="minimal"] .topology-caption { display: none; }
+[data-layout="minimal"] .section-line { display: none; } /* heavy section divider gone */
 [data-layout="minimal"] .hero { text-align: center; }
-[data-layout="minimal"] #search-input { max-width: 420px; margin: 0 auto; }
+/* Slim zen bar: centered clock + instant search + host pills (moved, not rebuilt). */
+[data-layout="minimal"] .zenbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 20px;
+}
+[data-layout="minimal"] .minimal-clock {
+  font-family: var(--font-mono);
+  font-size: 1.75rem;
+  letter-spacing: 0.06em;
+  color: var(--cyan);
+}
+[data-layout="minimal"] .zenbar .search { width: 100%; max-width: 420px; }
+[data-layout="minimal"] .zenbar #search-input { width: 100%; }
+[data-layout="minimal"] .zenbar .filter-pills { justify-content: center; flex-wrap: wrap; }
+/* 64px icon-first square tiles in an auto-fill grid. */
 [data-layout="minimal"] #card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--zen-tile), 1fr));
   gap: var(--pane-gap);
   justify-items: center;
 }
 [data-layout="minimal"] .card {
-  flex-direction: column;
+  position: relative;               /* anchors the corner status dot + tooltip */
+  width: var(--zen-tile);
+  height: var(--zen-tile);
   align-items: center;
-  width: 100%;
-  max-width: 140px;
+  justify-content: center;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+[data-layout="minimal"] .card-icon img { width: 36px; height: 36px; }
+[data-layout="minimal"] .card-glyph { font-size: 1.4rem; }
+/* Tile shows glyph + dot only — name/desc/IP ride in the hover tooltip. */
+[data-layout="minimal"] .card-name,
 [data-layout="minimal"] .card-desc,
-[data-layout="minimal"] .ip-chip { display: none; } /* dot + icon + name only */
+[data-layout="minimal"] .card-spark,
+[data-layout="minimal"] .ip-chip { display: none; }
+[data-layout="minimal"] .card-status { position: absolute; top: 4px; right: 4px; }
+/* Hover/focus tooltip: description + IP surfaced from data-min-tip (stamped by the
+   guarded hook from the card's own DOM — CSS-driven, no JS per hover). */
+[data-layout="minimal"] .card:hover::after,
+[data-layout="minimal"] .card:focus-visible::after {
+  content: attr(data-min-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: 240px;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text);
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+/* Secondary sections collapse into native <details> drawers (no-JS fallback). */
+[data-layout="minimal"] .zen-drawer {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+[data-layout="minimal"] .zen-drawer > summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+}
+/* Off-fold drawer content would stay hidden by the reveal observer without JS —
+   force sections visible (no-JS safety, SKILL §4 rule 8). */
+[data-layout="minimal"] .reveal { opacity: 1; transform: none; }
+@media (max-width: 620px) {
+  [data-layout="minimal"] .minimal-clock { font-size: 1.35rem; }
+}
 
 /* ---- terminal — phosphor TUI (P5 refines table + CLI bar) ---- */
 [data-layout="terminal"] {
