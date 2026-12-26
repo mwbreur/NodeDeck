@@ -36,12 +36,12 @@ browser-only portal (no server, no accounts). See "Static mode" below.
   service config and schema health, with redacted export.
 - **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
   displays.
-|- **Dashboard UI** — service cards with live status, network topology diagram,
-|  command palette, GitHub project cards and download links.
-|- **Theme picker** — five complete dashboard looks plus an effects toggle in
+- **Dashboard UI** — service cards with live status, network topology diagram,
+  command palette, GitHub project cards and download links.
+- **Theme picker** — five complete dashboard looks plus an effects toggle in
   **Admin → Theme**, sitting above the fine-grained colour studio. See
   "Theme picker & effects" below.
-|- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
+- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
   read-only tools, deterministic proposal preview and server-verified approval
   for changes/privileged tools, central redaction with a remote-disclosure gate,
   hardware capacity reporting, rate limiting and redacted feedback. Runs against
@@ -73,7 +73,7 @@ docker run -d \
   ghcr.io/mwbreur/nodedeck:latest
 ```
 
-Pin a specific release tag (e.g. `ghcr.io/mwbreur/nodedeck:v1.1.1`) for
+Pin a specific release tag (e.g. `ghcr.io/mwbreur/nodedeck:v1.1.2`) for
 reproducible deployments.
 
 ### Option B: Docker Compose (from source / with local LLM)
