@@ -7,9 +7,24 @@ vitest + Playwright smoke + static assertions); pushing a `v*` tag publishes
 multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
 release procedure in [RELEASE.md](RELEASE.md). Dates are tag-cut dates.
 
-## [Unreleased]
+## [1.1.4] — 2026-12-26
 
 ### Added
+- **OIDC/LDAP-ready authentication with TOTP MFA** (#94) — `server/oidc.js`
+  client core for OIDC/LDAP flows plus `/api/v1/account/mfa` enrolment:
+  fail-closed login gate, recovery codes, schema migration v13.
+- **Remote agent registry** (#95) — `server/agentRegistry.js` with the
+  `/api/v1/agents` admin router; agents on segmented networks poll and report
+  via token auth ahead of the session gate (migration v12).
+- **Saved dashboard boards** (#96) — visual layout editor with multiple named
+  boards; `boardsStore` + `/api/v1/boards` keep layouts in sync across
+  browsers and devices (migration v11).
+- **Notification delivery adapters** (#97) — ntfy, Gotify and email (SMTP)
+  channels beside log/webhook; `rule_outbox` channel set widened (migration
+  v10) with a test-delivery API in the notifier.
+- **Hardened Content-Security-Policy** (#98) — least-privilege external origin
+  allowlist (`NODEDECK_CSP_EXTRA_ORIGINS`), optional report-only mode
+  (`NODEDECK_CSP_REPORT_ONLY`) and a `/api/v1/csp-report` violation collector.
 - **Theme picker (Admin ▸ Theme)** — five complete dashboard looks that swap
   the full token map (surfaces, accents, corner radius, fonts), not just
   colors:
@@ -29,6 +44,13 @@ release procedure in [RELEASE.md](RELEASE.md). Dates are tag-cut dates.
   fine-grained colour studio remains beneath the picker for token-level tweaks;
   Reset restores NodeDeck defaults. Works identically in static mode.
   New file `theme-picker.js` + `tests/theme-picker.test.js` (commit `01b343a`).
+
+### Changed
+- Playwright pinned to 1.66.1 for CI and release smoke tests via
+  `requirements-smoke.txt`; dependabot configuration added for supply-chain
+  hygiene (#100).
+- Schema version moved 9 → 13 (migrations v10–v13); `docs/DOCKER_SETUP.md`
+  documents the new environment variables and migration range.
 
 ## [1.1.3] — 2026-12-21
 
