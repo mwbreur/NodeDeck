@@ -140,10 +140,11 @@ describe('app.js bento render hook is layout-guarded', () => {
     expect(appSrc).toMatch(/if \(!bento\) \{[\s\S]*?removeAttribute\('data-primary'\)[\s\S]*?hostChip\.remove\(\)[\s\S]*?metricChip\.remove\(\)/);
   });
   it('runs the hook on every card-DOM recompute and surfaces probe metrics into .tile-metric', () => {
-    /* P2 inserted syncColumnsGroups() between the bento hook and the count
-       recompute — assert the full chain instead of adjacency (state change is
-       legitimate; ordering inside refreshCards is still pinned). */
-    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*updateServiceCount\(\);/);
+    /* P2 inserted syncColumnsGroups() and P3 inserted syncMultipanePanes()
+       between the bento hook and the count recompute — assert the full chain
+       instead of adjacency (state changes are legitimate; ordering inside
+       refreshCards is still pinned, nothing weakened). */
+    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*syncMultipanePanes\(\);\s*\n\s*updateServiceCount\(\);/);
     expect(appSrc).toMatch(/card\.querySelector\('\.tile-metric'\)/);
     expect(appSrc).toMatch(/data-metric-state/);
     expect(appSrc).toMatch(/data-metric-latency/);
@@ -232,18 +233,106 @@ describe('columns compatibility', () => {
   it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
     expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
     const colsAt = htmlSrc.indexOf('columns-groups.js');
-    const appAt = htmlSrc.indexOf('app.js?v=33');
+    const appAt = htmlSrc.indexOf('app.js?v=34'); /* P3 cache-bust: app.js carries the multipane hook */
     expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
   });
   it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    expect(swSrc).toContain("var VERSION = 'nd-v6';");
-    expect(swSrc).toContain("'./layouts.css?v=3'");
+    /* P3 bumped layouts.css + app.js cache-busts and purged via nd-v7 (SKILL §5). */
+    expect(swSrc).toContain("var VERSION = 'nd-v7';");
+    expect(swSrc).toContain("'./layouts.css?v=4'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
-    expect(swSrc).toContain("'./app.js?v=33'");
+    expect(swSrc).toContain("'./app.js?v=34'");
   });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");
+  });
+});
+
+/* ---- Multipane info hub (P3) — file-level regression guards. The 3-pane
+   newspaper split lives in scoped layouts.css rules plus the layout-guarded
+   pane-scaffold hook in app.js (real sections MOVED into .pane wrappers); these
+   assertions would have caught lost pane scaffolding, an unassigned section
+   map, a strip path that fails to restore the default DOM, dropped ids after
+   the move, or cache-drifted assets. */
+describe('multipane 3-pane newspaper scaffolding', () => {
+  it('page grid is the dense 280px / 1fr / 320px split with scoped vars and tight gaps', () => {
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\]\s*\{[^}]*--pane-gap/);
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.page\s*\{[^}]*grid-template-columns: 280px 1fr 320px/);
+  });
+  it('panes scroll independently and their headers are pinned (sticky)', () => {
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.pane\s*\{[^}]*overflow-y: auto/);
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.pane-head\s*\{[^}]*position: sticky/);
+  });
+  it('every pane scaffolding rule stays scoped under the multipane selector', () => {
+    const codeLines = [];
+    let inBlock = false;
+    cssSrc.split('\n').forEach((l) => {
+      if (inBlock) { if (l.includes('*/')) inBlock = false; return; }
+      if (l.includes('/*')) { if (!l.includes('*/')) inBlock = true; return; }
+      codeLines.push(l);
+    });
+    const lines = codeLines.filter((l) =>
+      l.includes('.pane ') || l.includes('.pane-head') || l.includes('.launch-list') ||
+      l.includes('.launch-head') || l.includes('.launch-item') || l.includes('.launch-lat') ||
+      l.includes('.pane-digest') || l.includes('.digest-row'));
+    expect(lines.length, 'no multipane scaffolding rules found in layouts.css').toBeGreaterThan(0);
+    lines.forEach((l) => {
+      expect(l, `unscoped multipane rule: ${l}`).toMatch(/\[data-layout="multipane"\]/);
+    });
+  });
+  it('mobile stacking ≤1100px collapses to one column (DOM order L→C→R)', () => {
+    expect(cssSrc).toMatch(/@media \(max-width: 1100px\)[^]*\[data-layout="multipane"\] \.page \{ grid-template-columns: 1fr; \}/);
+  });
+  it('scroll cue hidden and reveal sections forced visible so pane content never vanishes (no-JS safety)', () => {
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.scroll-cue \{ display: none; \}/);
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.reveal \{ opacity: 1; transform: none; \}/);
+  });
+});
+
+describe('app.js multipane pane hook is layout-guarded', () => {
+  it('ships isMultipaneLayout + syncMultipanePanes with the section→pane assignment map', () => {
+    expect(appSrc).toContain('function isMultipaneLayout');
+    expect(appSrc).toContain('function syncMultipanePanes');
+    expect(appSrc).toMatch(/\{ sel: '\.hero', pane: 'left' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#filter-pills', pane: 'left' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#topology', pane: 'center' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#services', pane: 'center' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#projects', pane: 'right' \}/);
+    expect(appSrc).toMatch(/\{ sel: '#downloads', pane: 'right' \}/);
+  });
+  it('MOVES real section elements into panes (appendChild) instead of rebuilding them', () => {
+    expect(appSrc).toMatch(/if \(el && pane\) pane\.appendChild\(el\)/);
+    /* poller attrs (href/data-host/data-svc/data-timeout/.card-status) survive by construction */
+  });
+  it('runs on every card-DOM recompute next to the bento/columns hooks (admin save → refreshCards path)', () => {
+    expect(appSrc).toMatch(/syncColumnsGroups\(\);\s*\n\s*syncMultipanePanes\(\);/);
+    expect(appSrc).toMatch(/function applyAdminOverrides[\s\S]*?refreshCards\(\);\s*\}/);
+  });
+  it('strips wrappers, restores the pristine .page order and the pill home on every non-multipane layout', () => {
+    expect(appSrc).toMatch(/if \(!isMultipaneLayout\(\)\) \{[\s\S]*?pane\.remove\(\);[\s\S]*?multipaneBaseOrder\.forEach[\s\S]*?pillHome\.parent\.insertBefore\(pillsEl[\s\S]*?multipaneProbeMap = Object\.create\(null\)/);
+  });
+  it('launch list sorts services by live latency fed from the probe poller (guarded by layout)', () => {
+    expect(appSrc).toMatch(/return a\.latency - b\.latency/);
+    expect(appSrc).toMatch(/if \(isMultipaneLayout\(\)\) \{\s*\n\s*multipaneProbeMap\[id\] = \{ state: res\.state, latencyMs: res\.latencyMs \};/);
+  });
+  it('alerts digest reads the existing alerts module — no duplicated alert logic', () => {
+    expect(appSrc).toMatch(/window\.NodeDeckAlerts && typeof window\.NodeDeckAlerts\.isEnabled === 'function'/);
+  });
+});
+
+describe('multipane move integrity — query paths and ids', () => {
+  it('pills are re-queried by their global #filter-pills id so filtering keeps working after the move into the left pane', () => {
+    expect(appSrc).toContain("document.querySelectorAll('#filter-pills .pill')");
+  });
+  it('index.html keeps every mapped section element and major id intact for the pane move', () => {
+    ['hero-service-count', 'topology-svg', 'filter-pills', 'services', 'projects', 'downloads', 'board-bar', 'pal-open', 'alerts-open']
+      .forEach((id) => expect(htmlSrc, `#${id} missing`).toContain(`id="${id}"`));
+    expect(htmlSrc).toContain('class="hero"');
+  });
+  it('no inline script or on* handler was introduced for the panes (server CSP is script-src self)', () => {
+    expect(htmlSrc).not.toMatch(/<script[^>]*>\s*[^<\s]/); /* inline JS body */
+    expect(htmlSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
   });
 });

@@ -464,6 +464,10 @@
       window.NodeDeckProbe.probeOne({ id: id, url: url, timeout: (t > 0 ? t : undefined) }, function (res) {
         statusState[id] = res.state;
         applyDot(card, res.state, res.latencyMs, res.ts);
+        if (isMultipaneLayout()) {
+          multipaneProbeMap[id] = { state: res.state, latencyMs: res.latencyMs };
+          refreshLaunchList(); /* keep the left-pane launch list sorted by live latency */
+        }
         if (streakTracker) streakTracker.record(id, res.state, res.ts, res.latencyMs);
         markStaleHint(card, id, res.state);
         if (window.NodeDeckHistory) window.NodeDeckHistory.record(res);
@@ -1326,6 +1330,179 @@
     });
   }
 
+  /* ---------- Multipane info hub (P3): layout-guarded pane scaffold hook ----
+     While data-layout="multipane" is active, main.page below the sticky top nav
+     becomes a dense 3-column newspaper grid (280px / 1fr / 320px) of .pane
+     containers that scroll independently — the page itself stays put. Real
+     section elements are MOVED into the panes, never duplicated or cloned, so
+     every id (#hero-service-count, #topology-svg, #filter-pills, #card-grid and
+     the ⌘K/▦/🔔 triggers) and every poller attribute (href, data-host, data-svc,
+     data-timeout, .card-status) survive the swap. Generated extras (.pane-head
+     pinned headers, the left-pane latency launch list, the right-pane alerts/
+     rules digest) exist only while this layout is active; every other layout
+     strips the wrappers, restores the pristine .page child order and puts
+     #filter-pills back into its recorded slot inside .controls, so the default
+     DOM stays byte-pristine. The alerts/rules panels themselves stay in the
+     ⚙ Admin tabs (moving them out of admin-body would break tab switching) —
+     the right pane surfaces a read-only digest instead. */
+  var MULTIPANE_PANES = [
+    { id: 'left', label: 'Health · Launch' },
+    { id: 'center', label: 'Topology · Services' },
+    { id: 'right', label: 'Feed · Tools' }
+  ];
+  /* Section → pane assignment map (append order = slot order inside each pane). */
+  var MULTIPANE_ASSIGN = [
+    { sel: '.hero', pane: 'left' },          /* health/KPI summary strip */
+    { sel: '#filter-pills', pane: 'left' },  /* host filter pills lifted out of .controls */
+    { sel: '#topology', pane: 'center' },    /* pinned network topology canvas first */
+    { sel: '#services', pane: 'center' },    /* categorized service cards below it */
+    { sel: '#projects', pane: 'right' },     /* GitHub/repos feed */
+    { sel: '#downloads', pane: 'right' }     /* tools & curl section */
+  ];
+  /* Pristine .page child order captured while nothing is wrapped yet, so the
+     strip path can restore the default DOM ordering exactly (columns pattern). */
+  var multipaneBaseOrder = null;
+  /* Recorded home slot of #filter-pills inside its .controls row. */
+  var pillHome = null;
+  /* cardKey → {state, latencyMs} fed by the probe poller while the launch list
+     is on screen — keeps the left-pane list sorted by live latency. */
+  var multipaneProbeMap = Object.create(null);
+
+  function isMultipaneLayout() {
+    return document.documentElement && document.documentElement.getAttribute('data-layout') === 'multipane';
+  }
+
+  /* Left-pane launch list: every service as a link, sorted by sampled latency
+     (unprobed services trail, keeping their base order). Rebuilt from the real
+     card elements' href/name — summary markup only, cards themselves untouched. */
+  function refreshLaunchList() {
+    var page = document.querySelector('main.page');
+    if (!page) return;
+    var left = page.querySelector('.pane[data-pane="left"]');
+    if (!left) return;
+    var old = left.querySelector('.launch-list');
+    if (old) old.remove();
+    var list = document.createElement('div');
+    list.className = 'launch-list';
+    var head = document.createElement('span');
+    head.className = 'launch-head';
+    head.textContent = 'Launch · by latency';
+    list.appendChild(head);
+    var items = gridCards.map(function (card, idx) {
+      var probe = multipaneProbeMap[cardKey(card, idx)] || null;
+      return { card: card, latency: probe && probe.latencyMs != null ? probe.latencyMs : null, state: probe ? probe.state : null };
+    });
+    items.sort(function (a, b) {
+      if (a.latency == null && b.latency == null) return 0;
+      if (a.latency == null) return 1; /* unprobed services trail the list */
+      if (b.latency == null) return -1;
+      return a.latency - b.latency;
+    });
+    items.forEach(function (item) {
+      var card = item.card;
+      var nameEl = card.querySelector('.card-name');
+      var link = document.createElement('a');
+      link.className = 'launch-item';
+      link.setAttribute('href', card.getAttribute('href') || '#');
+      link.textContent = nameEl ? (nameEl.textContent || '').trim() : 'Service';
+      var lat = document.createElement('span');
+      lat.className = 'launch-lat';
+      if (item.latency != null) lat.textContent = item.latency + ' ms';
+      else lat.textContent = STATE_LABEL[item.state] || STATE_LABEL.unknown;
+      link.appendChild(lat);
+      list.appendChild(link);
+    });
+    left.appendChild(list);
+  }
+
+  /* Right-pane alerts & rules digest: read-only status line fed by the existing
+     alerts module; the editable panels stay in the ⚙ Admin tabs. */
+  function syncPaneDigest() {
+    var page = document.querySelector('main.page');
+    if (!page) return;
+    var right = page.querySelector('.pane[data-pane="right"]');
+    if (!right) return;
+    var old = right.querySelector('.pane-digest');
+    if (old) old.remove();
+    var box = document.createElement('div');
+    box.className = 'pane-digest';
+    var alertsOn = window.NodeDeckAlerts && typeof window.NodeDeckAlerts.isEnabled === 'function' && window.NodeDeckAlerts.isEnabled();
+    var rowA = document.createElement('p');
+    rowA.className = 'digest-row';
+    rowA.textContent = '🔔 Alerts — ' + (alertsOn ? 'on' : 'off') + ' · toggle via the header 🔔';
+    var rowR = document.createElement('p');
+    rowR.className = 'digest-row';
+    rowR.textContent = '⚖ Rules & alert settings live in ⚙ Admin → Alerts / Rules tabs.';
+    box.appendChild(rowA);
+    box.appendChild(rowR);
+    right.appendChild(box);
+  }
+
+  function syncMultipanePanes() {
+    var page = document.querySelector('main.page');
+    if (!page) return;
+    var wrappers = Array.prototype.slice.call(page.children).filter(function (el) {
+      return el.classList && el.classList.contains('pane');
+    });
+    if (!isMultipaneLayout()) {
+      if (!wrappers.length && !pillHome) return; /* DOM already pristine */
+      wrappers.forEach(function (pane) {
+        Array.prototype.slice.call(pane.children).forEach(function (child) {
+          if (child.id === 'filter-pills') return; /* restored into .controls below */
+          var real = false;
+          for (var i = 0; i < MULTIPANE_ASSIGN.length; i++) {
+            if (child.matches(MULTIPANE_ASSIGN[i].sel)) { real = true; break; } /* sel strings are fixed constants */
+          }
+          if (real) page.appendChild(child); else child.remove(); /* generated extras dropped */
+        });
+        pane.remove();
+      });
+      /* Restore the pristine ordering captured before the first wrap. */
+      if (multipaneBaseOrder) {
+        multipaneBaseOrder.forEach(function (el) { if (page.contains(el)) page.appendChild(el); });
+      }
+      var pillsEl = document.getElementById('filter-pills');
+      if (pillsEl && pillHome && pillHome.parent && pillsEl.parentNode !== pillHome.parent) {
+        pillHome.parent.insertBefore(pillsEl, pillHome.parent.children[pillHome.index] || null);
+      }
+      multipaneBaseOrder = null;
+      pillHome = null;
+      multipaneProbeMap = Object.create(null);
+      return;
+    }
+    /* Capture the pristine .page order + pill home only while nothing is wrapped yet. */
+    if (!wrappers.length) {
+      multipaneBaseOrder = Array.prototype.slice.call(page.children);
+      var pillsEl0 = document.getElementById('filter-pills');
+      if (pillsEl0 && pillsEl0.parentNode) {
+        pillHome = { parent: pillsEl0.parentNode, index: Array.prototype.slice.call(pillsEl0.parentNode.children).indexOf(pillsEl0) };
+      }
+    }
+    /* Build the pane scaffolding once; re-populated by MOVING real sections. */
+    var paneById = Object.create(null);
+    MULTIPANE_PANES.forEach(function (p) {
+      var pane = page.querySelector('.pane[data-pane="' + p.id + '"]');
+      if (!pane) {
+        pane = document.createElement('div');
+        pane.className = 'pane';
+        pane.setAttribute('data-pane', p.id);
+        var head = document.createElement('span');
+        head.className = 'pane-head';
+        head.textContent = p.label;
+        pane.appendChild(head);
+        page.appendChild(pane);
+      }
+      paneById[p.id] = pane;
+    });
+    MULTIPANE_ASSIGN.forEach(function (a) {
+      var el = page.querySelector(a.sel); /* finds sections wherever they sit (page or pane) */
+      var pane = paneById[a.pane];
+      if (el && pane) pane.appendChild(el); /* appendChild MOVES — poller attrs survive */
+    });
+    refreshLaunchList();
+    syncPaneDigest();
+  }
+
   /* Recompute everything that depends on the current card DOM (counts, pills, tilt, status dots) */
   function refreshCards() {
     var grid = document.getElementById('card-grid');
@@ -1358,6 +1535,7 @@
     });
     syncBentoTiles();
     syncColumnsGroups();
+    syncMultipanePanes();
     updateServiceCount();
     probeAll();
     applyFilters();

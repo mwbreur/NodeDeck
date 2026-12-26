@@ -182,20 +182,91 @@
   [data-layout="columns"] .column-group { flex: 1 1 auto; width: 100%; min-width: 0; }
 }
 
-/* ---- multipane — 3-pane newspaper split (P3 refines DOM panes) ---- */
+/* ---- multipane — 3-pane info hub newspaper split (P3 true panes) ----
+   While data-layout="multipane" is active, app.js wraps the real section
+   elements of main.page into .pane containers below the sticky top nav:
+   LEFT health/KPI + host filter pills + latency launch list, CENTER pinned
+   topology canvas + categorized service cards, RIGHT GitHub feed + tools/curl
+   (+ an alerts/rules digest). Each pane scrolls internally — the page itself
+   stays put — gaps are tight and each pane header is pinned. Scoped vars keep
+   the swap reversible; ≤1100px stacks the panes L→C→R; every other layout
+   strips the wrappers so the default flow stays byte-identical. */
+[data-layout="multipane"] {
+  --pane-gap: 10px;                    /* tighter newspaper gutters */
+  --pane-scroll: calc(100vh - 96px);   /* viewport minus sticky-header slack */
+}
 [data-layout="multipane"] .page {
   display: grid;
   grid-template-columns: 280px 1fr 320px;
   gap: var(--pane-gap);
-  align-items: start;
+  align-items: stretch;
 }
-[data-layout="multipane"] .hero { grid-column: 1; }
-[data-layout="multipane"] #services { grid-column: 2; }
-[data-layout="multipane"] #topology { grid-column: 2; }
-[data-layout="multipane"] #projects { grid-column: 3; }
-[data-layout="multipane"] #downloads { grid-column: 3; }
-@media (max-width: 900px) {
+/* Each pane is its own scroll container (internal scroll, page stays put). */
+[data-layout="multipane"] .pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pane-gap);
+  max-height: var(--pane-scroll);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 10px;
+}
+/* Pinned section header per pane (sticky inside the scrolling pane). */
+[data-layout="multipane"] .pane-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border-strong);
+  padding-bottom: 6px;
+}
+/* Left-pane latency launch list (services sorted by sampled latency). */
+[data-layout="multipane"] .launch-list { display: flex; flex-direction: column; gap: 4px; }
+[data-layout="multipane"] .launch-head {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+[data-layout="multipane"] .launch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+  font-size: var(--font-size-dense);
+}
+[data-layout="multipane"] .launch-lat { font-family: var(--font-mono); color: var(--muted); }
+/* Right-pane alerts & rules digest (the editable panels stay in ⚙ Admin tabs). */
+[data-layout="multipane"] .pane-digest {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  font-size: var(--font-size-dense);
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+[data-layout="multipane"] .digest-row { margin: 0; }
+/* The page no longer scrolls as one flow inside this preset. */
+[data-layout="multipane"] .scroll-cue { display: none; }
+/* Panes scroll internally, so the viewport-root reveal observer cannot fire for
+   off-screen pane content — force sections visible (no-JS safety, SKILL §4 rule 8). */
+[data-layout="multipane"] .reveal { opacity: 1; transform: none; }
+/* Narrow viewports stack the panes in order L→C→R instead of squeezing them. */
+@media (max-width: 1100px) {
   [data-layout="multipane"] .page { grid-template-columns: 1fr; }
+  [data-layout="multipane"] .pane { max-height: none; overflow-y: visible; }
 }
 
 /* ---- minimal — zen startpage (P4 refines clock/search/tiles) ---- */
