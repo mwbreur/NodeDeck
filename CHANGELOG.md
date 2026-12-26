@@ -52,6 +52,17 @@ release procedure in [RELEASE.md](RELEASE.md). Dates are tag-cut dates.
 - Schema version moved 9 → 13 (migrations v10–v13); `docs/DOCKER_SETUP.md`
   documents the new environment variables and migration range.
 
+## [1.1.5] — 2026-12-26
+
+### Changed
+- GitHub Actions refreshed via Dependabot (first automatic PRs of the new
+  dependabot config): `docker/setup-buildx-action` 3.12.0 → 4.4.1 (#101),
+  `actions/setup-python` 5.6.0 → 7.1.0 (#102), `docker/build-push-action`
+  6.19.2 → 7.4.0 (#103) — all squash-merged with CI green.
+- README pinned-image example refreshed from the stale v1.1.1 to the current
+  release (salvaged from superseded PR #99; its other content shipped via
+  9c726df / 29e1cce).
+
 ## [1.1.3] — 2026-12-21
 
 ### Changed

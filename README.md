@@ -73,7 +73,7 @@ docker run -d \
   ghcr.io/mwbreur/nodedeck:latest
 ```
 
-Pin a specific release tag (e.g. `ghcr.io/mwbreur/nodedeck:v1.1.1`) for
+Pin a specific release tag (e.g. `ghcr.io/mwbreur/nodedeck:v1.1.5`) for
 reproducible deployments.
 
 ### Option B: Docker Compose (from source / with local LLM)
