@@ -234,18 +234,19 @@ describe('columns compatibility', () => {
   it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
     expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
     const colsAt = htmlSrc.indexOf('columns-groups.js');
-    const appAt = htmlSrc.indexOf('app.js?v=36'); /* P5 cache-bust: app.js carries the terminal TUI hook (P4 was v=35) */
+    const appAt = htmlSrc.indexOf('app.js?v=37'); /* TUI equalizer/ASCII backdrop cache-bust: app.js v=36->37 */
     expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
   });
  it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* P7 bumped layouts.css ?v=7→8 and purged via nd-v11 (SKILL §5);
-       the columns entry stays verbatim at v=1. */
-    expect(swSrc).toContain("var VERSION = 'nd-v11';");
+    /* TUI equalizer + ASCII backdrop bumped app.js ?v=36→37 and sparkline.js
+       ?v=1→2, purged via nd-v12 (SKILL §5); layouts/columns stay verbatim. */
+    expect(swSrc).toContain("var VERSION = 'nd-v12';");
     expect(swSrc).toContain("'./layouts.css?v=8'");
-   expect(swSrc).toContain("'./columns-groups.js?v=1'");
-   expect(swSrc).toContain("'./app.js?v=36'");
+    expect(swSrc).toContain("'./columns-groups.js?v=1'");
+    expect(swSrc).toContain("'./sparkline.js?v=2'");
+    expect(swSrc).toContain("'./app.js?v=37'");
  });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");

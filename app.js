@@ -210,8 +210,47 @@
       for (var j = 0; j < DROP_COUNT - farCount; j++) drops.push(makeDrop(true, 1));
     }
 
+    /* ---- Terminal/TUI backdrop mode: ASCII equalizer/flame field ---------
+       Phosphor-green block glyphs over a monospace grid; per-column levels
+       come from layered traveling sine waves (flame-graph feel) with sparse
+       amber crest columns - an homage to 1980s hardware meters. Canvas text
+       only, so the CSP/FOUC story is untouched; reduced motion keeps the
+       existing draw-frame-once path and gets one static field. */
+    function bgAsciiMode() {
+      return document.documentElement && document.documentElement.dataset.layout === 'terminal';
+    }
+    var ASCII_FONT = '13px ui-monospace, Menlo, Consolas, monospace';
+    var asciiCharW = 0;
+    function drawAsciiFrame(t) {
+      ctx.font = ASCII_FONT;
+      if (!asciiCharW) asciiCharW = ctx.measureText('M').width || 7.8;
+      var rowH = 15;
+      var cols = Math.ceil(W / asciiCharW);
+      var rows = Math.max(2, Math.ceil(H / rowH));
+      ctx.textBaseline = 'top';
+      for (var c = 0; c <= cols; c++) {
+        var lvl = 0.45
+          + 0.26 * Math.sin(c * 0.35 + t * 0.9)
+          + 0.17 * Math.sin(c * 0.13 - t * 0.55 + 1.7)
+          + 0.09 * Math.sin(c * 0.71 + t * 1.4);
+        var height = Math.max(0, Math.min(rows, Math.round(lvl * rows * 0.72)));
+        if (height < 1) continue;
+        var amber = c % 19 === 0;   /* sparse meter-amber crest columns */
+        var body = amber ? 'rgba(251, 191, 36, 0.16)' : 'rgba(74, 222, 128, 0.14)';
+        var crest = amber ? 'rgba(251, 191, 36, 0.34)' : 'rgba(74, 222, 128, 0.30)';
+        var x = c * asciiCharW;
+        for (var r = rows - height; r < rows; r++) {
+          ctx.fillStyle = body;
+          ctx.fillText('\u2588', x, r * rowH);
+        }
+        ctx.fillStyle = crest;
+        ctx.fillText('\u2580', x, (rows - height) * rowH);
+      }
+    }
+
     function drawFrame() {
       ctx.clearRect(0, 0, W, H);
+      if (bgAsciiMode()) { drawAsciiFrame(performance.now() * 0.001); return; }
       var floor = H - 14 + Math.sin(performance.now() * 0.0011) * 4;
       var gradFloor = ctx.createLinearGradient(0, floor - 40, 0, H);
       gradFloor.addColorStop(0, 'rgba(167, 139, 250, 0)');
@@ -270,18 +309,20 @@
       var needW = Math.floor(window.innerWidth * dpr);
       var needH = Math.floor(window.innerHeight * dpr);
       if (canvas.width !== needW || canvas.height !== needH) { resize(); initDrops(); }
-      PX += ((TX - PX) * .06);
-      PY += ((TY - PY) * .06);
-      var floorBase = H - 14;
-      for (var i = 0; i < drops.length; i++) {
-        var d = drops[i];
-        d.y += d.speed;
-        d.wobble += 0.012;
-        d.x += Math.sin(d.wobble) * 0.18 + d.drift * 0.2;
-        if (d.y - d.len > H || d.x < -40 || d.x > W + 40) {
-          drops[i] = makeDrop(false, d.depth);
-        } else if (d.depth && d.y > floorBase && Math.random() < 0.4 && !ripples.some(function (r) { return Math.abs(r.x - d.x) < 60; })) {
-          ripples.push({ x: d.x, y: floorBase - 2 + Math.random() * 6, r: 0, alpha: .5 });
+      if (!bgAsciiMode()) {
+        PX += ((TX - PX) * .06);
+        PY += ((TY - PY) * .06);
+        var floorBase = H - 14;
+        for (var i = 0; i < drops.length; i++) {
+          var d = drops[i];
+          d.y += d.speed;
+          d.wobble += 0.012;
+          d.x += Math.sin(d.wobble) * 0.18 + d.drift * 0.2;
+          if (d.y - d.len > H || d.x < -40 || d.x > W + 40) {
+            drops[i] = makeDrop(false, d.depth);
+          } else if (d.depth && d.y > floorBase && Math.random() < 0.4 && !ripples.some(function (r) { return Math.abs(r.x - d.x) < 60; })) {
+            ripples.push({ x: d.x, y: floorBase - 2 + Math.random() * 6, r: 0, alpha: .5 });
+          }
         }
       }
       drawFrame();
@@ -312,6 +353,11 @@
         if (!document.hidden && !bgRafId) bgRafId = requestAnimationFrame(step);
       });
     }
+    /* Layout swaps repaint the backdrop immediately under reduced motion (no
+       RAF loop runs there); the animated path re-reads the mode every frame. */
+    document.addEventListener('nodedeck:layout', function () {
+      if (reduceMotion) drawFrame();
+    });
   }
 
   /* ---------- filter pills + search ---------- */
@@ -514,7 +560,13 @@
     }
     var lastState = series.length ? series[series.length - 1].state : 'unknown';
     var stroke = lastState === 'up' ? '#34d399' : (lastState === 'down' ? '#f87171' : '#a78bfa');
-    window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
+    /* Terminal/TUI preset draws the uptime/latency trend as a 1980s LED-segment
+       equalizer instead of the polyline sparkline; other layouts unchanged. */
+    if (document.documentElement.dataset.layout === 'terminal' && window.NodeDeckSparkline.renderLed) {
+      window.NodeDeckSparkline.renderLed(holder, vals, { stroke: stroke });
+    } else {
+      window.NodeDeckSparkline.render(holder, vals, { stroke: stroke });
+    }
   }
   function scheduleProbe() {
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
@@ -2293,7 +2345,14 @@
      chosen full theme rides on top and re-applies cleanly on every load. */
   /* Layout presets: any data-layout swap re-renders through the admin override
      path so card ids, status dots and probe wiring stay current. */
-  document.addEventListener('nodedeck:layout', function () { applyAdminOverrides(); });
+  document.addEventListener('nodedeck:layout', function () {
+    applyAdminOverrides();
+    /* Swap sparkline renderers (LED meter <-> polyline) immediately on layout
+       change instead of waiting for the next probe cycle to refill history. */
+    Array.prototype.forEach.call(document.querySelectorAll('#card-grid .card'), function (card, idx) {
+      drawCardSparkline(card, idx);
+    });
+  });
 
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
     window.NodeDeckTheme.buildStudio(document.getElementById('theme-studio-host'));

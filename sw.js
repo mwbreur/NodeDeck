@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v11';
+var VERSION = 'nd-v12';
 var CORE = [
   './',
   './index.html',
@@ -19,7 +19,7 @@ var CORE = [
   './layouts.css?v=8',
   './probe.js?v=2',
   './history.js?v=1',
-  './sparkline.js?v=1',
+  './sparkline.js?v=2',
   './favicon.js?v=1',
   './palette-upgrade.js?v=1',
   './kiosk.js?v=1',
@@ -45,7 +45,7 @@ var CORE = [
   /* Minimal zen startpage hook (P4) and terminal TUI hook (P5) ride app.js +
    * layouts.css; bumped verbatim with VERSION nd-v9 so old caches purge
    * (SKILL §5). */
-  './app.js?v=36'
+  './app.js?v=37'
 ];
 
 self.addEventListener('install', function (event) {

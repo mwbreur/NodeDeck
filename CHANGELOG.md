@@ -7,6 +7,17 @@ vitest + Playwright smoke + static assertions); pushing a `v*` tag publishes
 multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   release procedure in [RELEASE.md](RELEASE.md). Dates are tag-cut dates.
 
+## [Unreleased]
+
+### Added
+- **Terminal/TUI equalizer uptime trend + ASCII backdrop** — the Terminal
+  preset renders each card's uptime/latency history as a 1980s LED-segment
+  meter (stacked bars, green→amber→red, `sparkline.js` `renderLed`) instead
+  of the polyline sparkline, and swaps the neon-droplet backdrop for an
+  animated phosphor-green ASCII equalizer/flame field on the same canvas —
+  reduced motion gets one static frame. Other layouts are unchanged. Cache:
+  app.js ?v=37, sparkline.js ?v=2, sw VERSION nd-v12.
+
 ## [1.1.6] — 2026-12-26
 
 ### Added
