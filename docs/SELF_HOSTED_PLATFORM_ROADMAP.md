@@ -90,6 +90,10 @@ A single container is the simplest reliable first release. Do not add Redis, Kub
 - Share/export a board as a portable, sanitised template; never include secrets.
 
 ### 2. Theme Studio and visual identity
+> **Status (2026-12-26):** a preset theme picker has shipped — five complete
+> looks (Aurora Glass, Neo-Brutalist Press, Phosphor Terminal, Editorial Paper,
+> Synthwave Neon) with an effects toggle in Admin ▸ Theme (`theme-picker.js`),
+> plus the live colour studio and reset. The items below remain planned.
 - Built-in presets: Midnight, Graphite, Arctic, Solarized, Amber Terminal, high-contrast dark and light.
 - Live color pickers for background, surfaces, borders, text, muted text, primary/secondary accents and semantic status colors.
 - Advanced controls for typography, spacing, density, corner radius, shadows, icon style and optional background.

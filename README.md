@@ -36,9 +36,12 @@ browser-only portal (no server, no accounts). See "Static mode" below.
   service config and schema health, with redacted export.
 - **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
   displays.
-- **Dashboard UI** — service cards with live status, network topology diagram,
-  command palette, GitHub project cards and download links.
-- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
+|- **Dashboard UI** — service cards with live status, network topology diagram,
+|  command palette, GitHub project cards and download links.
+|- **Theme picker** — five complete dashboard looks plus an effects toggle in
+  **Admin → Theme**, sitting above the fine-grained colour studio. See
+  "Theme picker & effects" below.
+|- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
   read-only tools, deterministic proposal preview and server-verified approval
   for changes/privileged tools, central redaction with a remote-disclosure gate,
   hardware capacity reporting, rate limiting and redacted feedback. Runs against
@@ -94,6 +97,29 @@ Full configuration reference, role matrix, secret-key handling, backup/restore
 walkthrough, upgrade and recovery procedures:
 [docs/DOCKER_SETUP.md](docs/DOCKER_SETUP.md).
 
+## Theme picker & effects (Admin → Theme)
+
+The Theme tab opens with a picker of five complete looks — each swaps the whole
+token map (surfaces, accents, corner radius, fonts), not just colours:
+
+- **Aurora Glass** — frosted dark navy, softly drifting aurora blobs behind
+  translucent cards.
+- **Neo-Brutalist Press** — cream paper with grain noise, thick ink borders and
+  hard offset shadows; typography goes loud and uppercase.
+- **Phosphor Terminal** — CRT console: everything monospace, green glow,
+  scanline overlay.
+- **Editorial Paper** — ivory reading room with serif display headlines and
+  subtle paper grain.
+- **Synthwave Neon** — indigo night with magenta/cyan neon glows over a glowing
+  grid horizon.
+
+An **effects toggle** arms/disarms the animated layers (drift, grain, scanlines,
+glow). The chosen look and the effects flag persist across reloads
+(`localStorage['nodedeck.preset']`), and every animation freezes automatically
+under `prefers-reduced-motion`. The fine-grained colour studio remains beneath
+the picker for token-level tweaks; Reset restores the NodeDeck defaults. The
+picker works identically in static mode (state lives in browser localStorage).
+
 ## AI assistant & local LLM (optional)
 
 The dashboard ships a streamlined AI assistant panel (**Admin → Assistant**). It
@@ -140,7 +166,8 @@ mode; the Docker platform above is the recommended deployment.
 ## Layout
 
 ```
-index.html, app.js, assistant-panel.js, style.css   dashboard UI (served by the container; also usable statically)
+index.html, app.js, assistant-panel.js, style.css, theme-picker.js, theme.js, tokens.css
+                                                   dashboard UI (served by the container; also usable statically)
 server/                         Node API server: auth, roles, probes, vault, audit, backups, discovery, rules
 scripts/                        backup/restore CLIs, local-LLM setup, capacity check, release gate & doc checks
 config/                         services.example.json template
@@ -154,5 +181,7 @@ There is no build system. After changing `app.js`, bump the cache-buster in
 
 ## History
 
+- Release history: [CHANGELOG.md](CHANGELOG.md) — `v*` tags cut from `main`
+  publish multi-arch images to GHCR after the release gate passes.
 - `main` — current NodeDeck: authenticated Docker control plane plus the static UI.
 - `legacy` — the pre-redesign portal, kept for reference.
