@@ -17,9 +17,14 @@
      paper    — Editorial Paper   ivory, serif headlines, hairline grain
      synth    — Synthwave Neon    indigo night, magenta/cyan grid horizon
 
-   Nothing leaves the browser; effects respect prefers-reduced-motion
-   through CSS (animations are gated there, not here).
-   ============================================================ */
+  Nothing leaves the browser; effects respect prefers-reduced-motion
+  through CSS (animations are gated there, not here).
+
+  A second dimension rides alongside themes: deck LAYOUT presets, persisted under
+  their own key ('nodedeck.layout') and applied as data-layout on <html>. The inline
+  guard script in index.html applies the saved layout pre-paint (no FOUC); layouts.css
+  holds every scoped rule and this module renders the Theme-tab picker row.
+  ============================================================ */
 (function () {
   'use strict';
 
@@ -127,6 +132,77 @@
 
   var ORDER = ['aurora', 'brutal', 'phosphor', 'paper', 'synth'];
 
+  /* ---- layout presets — the data-layout dimension ----
+     Own store key so theme state stays untouched; reads validate through
+     hasOwnProperty like normalizeState (no prototype-pollution keys). */
+  var LAYOUT_STORE_KEY = 'nodedeck.layout';
+
+  /* Registry: order here is the order shown in the Theme-tab picker row. */
+  var LAYOUTS = {
+    default: {
+      glyph: '◇', name: 'NodeDeck default',
+      blurb: 'The original single-column deck flow — everything exactly as shipped.'
+    },
+    bento: {
+      glyph: '⌗', name: 'Bento Telemetry',
+      blurb: 'Asymmetric 12-column widget grid; services become glass telemetry tiles with live metrics.'
+    },
+    columns: {
+      glyph: '☰', name: 'Categorized Columns',
+      blurb: 'Kanban columns grouped by host & role — compact rows with live status dots.'
+    },
+    multipane: {
+      glyph: '▦', name: 'Multi-Pane Info Hub',
+      blurb: 'Three-pane newspaper split: health left, topology + services centre, feeds right.'
+    },
+    minimal: {
+      glyph: '○', name: 'Minimalist Startpage',
+      blurb: 'Zen above the fold — clock, instant search, icon-first tiles with hover detail.'
+    },
+    terminal: {
+      glyph: '>_', name: 'Terminal / TUI',
+      blurb: 'Phosphor monospace console — ls-style service table and an interactive CLI prompt bar.'
+    }
+  };
+  var LAYOUT_ORDER = ['default', 'bento', 'columns', 'multipane', 'minimal', 'terminal'];
+
+  function normalizeLayout(raw) {
+    if (typeof raw !== 'string') return null;
+    return Object.prototype.hasOwnProperty.call(LAYOUTS, raw) ? raw : null;
+  }
+
+  function loadLayout() {
+    try { return normalizeLayout(localStorage.getItem(LAYOUT_STORE_KEY)); }
+    catch { return null; }
+  }
+
+  function saveLayout(id) {
+    try { localStorage.setItem(LAYOUT_STORE_KEY, id); }
+    catch { /* storage unavailable — layout just won't persist */ }
+  }
+
+  /* Set data-layout on <html> (cleared for null/'default') and notify listeners
+     so renderers can adapt structure. Returns the active layout id. */
+  function applyLayout(id) {
+    if (typeof document === 'undefined') return 'default';
+    var norm = normalizeLayout(id);
+    var el = document.documentElement;
+    if (norm && norm !== 'default') el.setAttribute('data-layout', norm);
+    else el.removeAttribute('data-layout');
+    try {
+      document.dispatchEvent(new CustomEvent('nodedeck:layout', { detail: { layout: norm || 'default' } }));
+    } catch { /* no CustomEvent support — the attribute is already applied */ }
+    return norm || 'default';
+  }
+
+  NS.LAYOUT_STORE_KEY = LAYOUT_STORE_KEY;
+  NS.LAYOUTS = LAYOUTS;
+  NS.LAYOUT_ORDER = LAYOUT_ORDER;
+  NS.normalizeLayout = normalizeLayout;
+  NS.loadLayout = loadLayout;
+  NS.saveLayout = saveLayout;
+  NS.applyLayout = applyLayout;
+
   /* Validate a stored selection. Returns {theme, effects} or null when the
      stored value is missing/garbled — callers fall back to NodeDeck default. */
   function normalizeState(raw) {
@@ -206,6 +282,7 @@
 
     var current = loadState(); // null => NodeDeck default look
     apply(current);            // restyle the page immediately on load
+    var curLayout = loadLayout();
 
     var note = document.createElement('p');
     note.className = 'theme-picker-note';
@@ -285,6 +362,56 @@
     });
     container.appendChild(fxRow);
 
+    /* ---- layout presets row (data-layout dimension) ---- */
+    var layNote = document.createElement('p');
+    layNote.className = 'theme-picker-note';
+    layNote.textContent = 'Pick a deck layout — how the services and sections are arranged. Saved to this browser only; "Reset to NodeDeck default" restores the original flow.';
+    container.appendChild(layNote);
+
+    var layGrid = document.createElement('div');
+    layGrid.className = 'layout-picker-grid';
+
+    function markLayout() {
+      Array.prototype.slice.call(layGrid.querySelectorAll('.layout-card')).forEach(function (card) {
+        var on = (curLayout || 'default') === card.getAttribute('data-layout-id');
+        card.classList.toggle('is-active', !!on);
+        card.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+
+    LAYOUT_ORDER.forEach(function (id) {
+      var lp = LAYOUTS[id];
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'layout-card';
+      card.setAttribute('data-layout-id', id);
+
+      var glyph = document.createElement('span');
+      glyph.className = 'lp-glyph';
+      glyph.textContent = lp.glyph;
+      card.appendChild(glyph);
+
+      var name = document.createElement('span');
+      name.className = 'lp-name';
+      name.textContent = lp.name;
+      card.appendChild(name);
+
+      var blurb = document.createElement('span');
+      blurb.className = 'lp-blurb';
+      blurb.textContent = lp.blurb;
+      card.appendChild(blurb);
+
+      card.addEventListener('click', function () {
+        curLayout = id;
+        saveLayout(id);
+        applyLayout(id);
+        markLayout();
+      });
+      layGrid.appendChild(card);
+    });
+    container.appendChild(layGrid);
+    markLayout();
+
     var resetBtn = document.createElement('button');
     resetBtn.type = 'button';
     resetBtn.className = 'admin-btn ghost';
@@ -293,6 +420,10 @@
     resetBtn.addEventListener('click', function () {
       current = null;
       apply(null);
+      curLayout = 'default';
+      applyLayout(null); // clears data-layout — original flow restored
+      try { localStorage.removeItem(LAYOUT_STORE_KEY); } catch { /* ignore */ }
+      markLayout();
       try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
       markActive();
       toggle.checked = true;

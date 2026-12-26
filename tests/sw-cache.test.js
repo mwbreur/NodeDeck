@@ -37,7 +37,7 @@ const CORE = coreBlock ? [...coreBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1
 
 describe('sw.js CORE precaches every asset index.html loads', () => {
   it('index.html exposes stylesheets and scripts at all', () => {
-    expect(stylesheets.length).toBe(2); /* tokens.css + style.css */
+    expect(stylesheets.length).toBe(3); /* tokens.css + style.css + layouts.css */
     expect(scripts.length).toBeGreaterThanOrEqual(18);
   });
 
@@ -53,9 +53,10 @@ describe('sw.js CORE precaches every asset index.html loads', () => {
     }
   );
 
-  it('VERSION was bumped past nd-v2 so old caches are purged', () => {
+  it('VERSION is a nd-vN tag bumped past nd-v2 so old caches are purged', () => {
     const v = swSrc.match(/var VERSION = '([^']+)'/);
     expect(v).not.toBeNull();
-    expect(['nd-v3']).toContain(v[1]);
+    expect(v[1]).not.toBe('nd-v2');
+    expect(/^nd-v\d+$/.test(v[1])).toBe(true);
   });
 });

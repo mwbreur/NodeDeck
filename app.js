@@ -1559,6 +1559,10 @@
 
   /* Studio first (its colour tweaks layer underneath), picker last so the
      chosen full theme rides on top and re-applies cleanly on every load. */
+  /* Layout presets: any data-layout swap re-renders through the admin override
+     path so card ids, status dots and probe wiring stay current. */
+  document.addEventListener('nodedeck:layout', function () { applyAdminOverrides(); });
+
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
     window.NodeDeckTheme.buildStudio(document.getElementById('theme-studio-host'));
   }
@@ -1645,7 +1649,15 @@
   var adminExportBtn = document.getElementById('admin-export');
   if (adminExportBtn) adminExportBtn.addEventListener('click', function () {
     var cfg = loadAdminConfig() || { cards: collectAdminCards() };
-    var blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+    /* Visual setup travels with the backup: active theme preset + deck layout. */
+    var out = Object.assign({}, cfg);
+    if (window.NodeDeckThemePicker) {
+      var preset = window.NodeDeckThemePicker.loadState();
+      if (preset) out.preset = preset;
+      var layout = window.NodeDeckThemePicker.loadLayout();
+      if (layout) out.layout = layout;
+    }
+    var blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -1683,6 +1695,16 @@
           loadGitHubProjects();
           renderAdminServices();
           loadAdminRepos();
+          /* Visual setup from backups: restore the theme preset + deck layout. */
+          if (window.NodeDeckThemePicker) {
+            var tp = window.NodeDeckThemePicker;
+            var lay = tp.normalizeLayout(parsed.layout);
+            if (lay) { tp.saveLayout(lay); tp.applyLayout(lay); }
+            var ps = parsed.preset ? tp.normalizeState(parsed.preset) : null;
+            if (ps) { tp.saveState(ps); tp.apply(ps); }
+            var host = document.getElementById('theme-picker-host');
+            if (host && tp.buildPicker) tp.buildPicker(host); /* refresh active marks */
+          }
           if (adminStatusEl) adminStatusEl.textContent = 'Imported ' + validCards.length + ' services from ' + file.name + (skipped ? ' (' + skipped + ' invalid skipped)' : '');
         } catch (err) {
           if (adminStatusEl) adminStatusEl.textContent = 'Import failed: ' + (err.message || err);

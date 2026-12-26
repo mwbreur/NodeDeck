@@ -24,7 +24,7 @@ const MIME = {
 };
 
 const PUBLIC_ROOT_FILES = new Set([
-  'index.html', 'app.js', 'style.css', 'tokens.css', 'favicon.js',
+  'index.html', 'app.js', 'style.css', 'tokens.css', 'layouts.css', 'layout-guard.js', 'favicon.js',
   'history.js', 'kiosk.js', 'palette-upgrade.js', 'probe.js', 'sparkline.js',
   'alerts.js', 'reports.js', 'sw.js', 'manifest.webmanifest',
   // Dashboard modules loaded by index.html (admin panels + integrations).

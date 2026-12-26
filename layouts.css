@@ -1,0 +1,172 @@
+/* ============================================================
+   NodeDeck // layouts.css — deck layout presets (data-layout dimension).
+
+   Loaded after style.css; every structural rule is scoped under <html
+   data-layout="…"> so the default single-column flow stays untouched when
+   the attribute is absent or "default". Shared knobs are custom properties
+   presets retune without touching style.css.
+   The registry (LAYOUTS / LAYOUT_ORDER) and the Theme-tab picker row live in
+   theme-picker.js; DOM adaptations ride the 'nodedeck:layout' event in app.js.
+   Per-preset refinements (true panes, host grouping, ls-table, CLI bar) land
+   as each prompt is worked — the blocks below are functional skeletons.
+   ============================================================ */
+
+:root {
+  --pane-gap: 12px;
+  --card-padding: 16px;
+  --font-size-dense: 0.875rem;
+}
+
+/* ---- Theme-tab layout picker row (global, not layout-scoped) ---- */
+.layout-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.layout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.layout-card:hover { border-color: var(--border-strong); }
+.layout-card.is-active { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan); }
+.lp-glyph { font-family: var(--font-mono); color: var(--cyan); font-size: 1.1rem; }
+.lp-name { font-weight: 600; }
+.lp-blurb { color: var(--muted); font-size: 0.8rem; line-height: 1.35; }
+
+/* ---- bento — asymmetric 12-column widget grid (P1) ---- */
+[data-layout="bento"] .hero {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: var(--pane-gap);
+  align-items: stretch;
+}
+[data-layout="bento"] .hero-kicker { grid-column: 1 / -1; }
+[data-layout="bento"] .hero-scene { grid-column: span 7; }
+[data-layout="bento"] .hero-stats {
+  grid-column: span 5;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--pane-gap);
+  align-content: center;
+}
+[data-layout="bento"] #card-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: var(--pane-gap);
+}
+[data-layout="bento"] .card {
+  grid-column: span 4;
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--panel);
+  backdrop-filter: blur(8px); /* glassmorphic telemetry tile */
+  padding: var(--card-padding);
+}
+/* Primary hosts (192.0.2.1 / 192.0.2.5) render wider — app.js tags them
+   data-primary on re-render; static markup keeps span 4 until then. */
+[data-layout="bento"] .card[data-primary="true"] { grid-column: span 6; }
+
+/* ---- columns — Kanban flow grouped by host (P2 refines true grouping) ---- */
+[data-layout="columns"] #card-grid {
+  columns: 3 260px; /* vertical column flow; stacks on narrow screens */
+  gap: var(--pane-gap);
+}
+[data-layout="columns"] .card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  break-inside: avoid;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--font-size-dense);
+}
+[data-layout="columns"] .card-desc,
+[data-layout="columns"] .ip-chip { display: none; } /* compact row: icon + name + dot */
+
+/* ---- multipane — 3-pane newspaper split (P3 refines DOM panes) ---- */
+[data-layout="multipane"] .page {
+  display: grid;
+  grid-template-columns: 280px 1fr 320px;
+  gap: var(--pane-gap);
+  align-items: start;
+}
+[data-layout="multipane"] .hero { grid-column: 1; }
+[data-layout="multipane"] #services { grid-column: 2; }
+[data-layout="multipane"] #topology { grid-column: 2; }
+[data-layout="multipane"] #projects { grid-column: 3; }
+[data-layout="multipane"] #downloads { grid-column: 3; }
+@media (max-width: 900px) {
+  [data-layout="multipane"] .page { grid-template-columns: 1fr; }
+}
+
+/* ---- minimal — zen startpage (P4 refines clock/search/tiles) ---- */
+[data-layout="minimal"] .hero-kicker,
+[data-layout="minimal"] .hero-sub { display: none; }
+[data-layout="minimal"] .hero { text-align: center; }
+[data-layout="minimal"] #search-input { max-width: 420px; margin: 0 auto; }
+[data-layout="minimal"] #card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--pane-gap);
+  justify-items: center;
+}
+[data-layout="minimal"] .card {
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 140px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+[data-layout="minimal"] .card-desc,
+[data-layout="minimal"] .ip-chip { display: none; } /* dot + icon + name only */
+
+/* ---- terminal — phosphor TUI (P5 refines table + CLI bar) ---- */
+[data-layout="terminal"] {
+  --bg: #0a0e0a;
+  --bg-2: #0d120d;
+  --panel: #0a0e0a;
+  --panel-solid: #0a0e0a;
+  --border: rgba(51, 255, 102, 0.25);
+  --border-strong: rgba(51, 255, 102, 0.5);
+  --cyan: #33ff66;
+  --cyan-bright: #7dff9c;
+  --violet: #ffb000; /* amber secondary */
+  --thread: #33ff66;
+  --green: #33ff66;
+  --amber: #ffb000;
+  --red: #ff5555;
+  --text: #33ff66;
+  --muted: #24bd55;
+  --faint: #1a7a3a;
+  --radius: 2px;
+  --font-display: 'JetBrains Mono', ui-monospace, monospace;
+  --font-ui: 'JetBrains Mono', ui-monospace, monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+[data-layout="terminal"] .bg-vignette,
+[data-layout="terminal"] .bg-horizon,
+[data-layout="terminal"] .bg-grid { display: none; }
+[data-layout="terminal"] #card-grid { display: block; font-family: var(--font-mono); }
+[data-layout="terminal"] .card {
+  display: grid;
+  grid-template-columns: 7ch 18ch 1fr 10ch 8ch;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  margin-bottom: 2px;
+  font-size: var(--font-size-dense);
+}
