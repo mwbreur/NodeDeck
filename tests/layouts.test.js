@@ -240,10 +240,10 @@ describe('columns compatibility', () => {
     expect(colsAt).toBeLessThan(appAt);
   });
  it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* P6 bumped layouts.css ?v=6→7 and purged via nd-v10 (SKILL §5);
+    /* P7 bumped layouts.css ?v=7→8 and purged via nd-v11 (SKILL §5);
        the columns entry stays verbatim at v=1. */
-    expect(swSrc).toContain("var VERSION = 'nd-v10';");
-    expect(swSrc).toContain("'./layouts.css?v=7'");
+    expect(swSrc).toContain("var VERSION = 'nd-v11';");
+    expect(swSrc).toContain("'./layouts.css?v=8'");
    expect(swSrc).toContain("'./columns-groups.js?v=1'");
    expect(swSrc).toContain("'./app.js?v=36'");
  });
@@ -530,9 +530,9 @@ describe('app.js terminal hooks are layout-guarded with full teardown', () => {
 });
 
 describe('chrome pass — every preset looks like what it is described as', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'layouts.css'), 'utf8');
+  const presets = ['bento', 'columns', 'multipane', 'minimal', 'terminal'];
   it('every preset styles header · hero title · admin tabs · palette · footer and shapes its cards', () => {
-    const css = fs.readFileSync(path.join(__dirname, '..', 'layouts.css'), 'utf8');
-    const presets = ['bento', 'columns', 'multipane', 'minimal', 'terminal'];
     const chromeSelectors = ['.site-header', '.hero-title', '.admin-tab', '.pal', '.site-footer'];
     presets.forEach((p) => {
       chromeSelectors.forEach((sel) => {
@@ -541,5 +541,19 @@ describe('chrome pass — every preset looks like what it is described as', () =
       /* services/cards keep their per-preset form (bento/columns/minimal/terminal .card, multipane launch-item) */
       expect(css, `layout ${p} must shape its cards`).toMatch(new RegExp(`\\[data-layout="${p}"\\] (\\.card|\\.launch-item)`));
     });
+  });
+  it('every preset re-skins its objects and the animated topology map', () => {
+    const objectSelectors = ['.topology-frame', '.search input', '.ip-chip', '.admin-modal'];
+    presets.forEach((p) => {
+      objectSelectors.forEach((sel) => {
+        expect(css, `layout ${p} must style ${sel}`).toContain(`[data-layout="${p}"] ${sel}`);
+      });
+      expect(css, `layout ${p} must re-skin the topology`).toContain(`[data-layout="${p}"] .topo-`);
+    });
+  });
+  it('terminal cards carry bracket/tag TUI details', () => {
+    expect(css).toContain('[data-layout="terminal"] .card-name::before');
+    expect(css).toContain('[data-layout="terminal"] .ip-chip::before');
+    expect(css).toContain('[data-layout="minimal"] .topo-svc'); /* zen map hides service lists */
   });
 });

@@ -649,3 +649,94 @@
 [data-layout="terminal"] .pal-item.is-active { background: rgba(51, 255, 102, 0.1); color: var(--green); border-left: 2px solid var(--green); }
 [data-layout="terminal"] .pal-hint { color: var(--faint); }
 [data-layout="terminal"] .site-footer { border-top: 1px solid var(--border); color: var(--faint); }
+
+/* ==================================================================
+   Surface identity pass (P7) — every border/object carries the theme's
+   own line language, and the animated topology is re-skinned per layout
+   via scoped CSS over its existing SVG classes (no JS change). Goal:
+   each preset feels like a different webpage on the same DOM.
+   ================================================================== */
+
+/* ---- terminal — full TUI object language: brackets, tags, phosphor map ---- */
+[data-layout="terminal"] .card-name::before { content: "[ "; color: var(--faint); }
+[data-layout="terminal"] .card-name::after { content: " ]"; color: var(--faint); }
+[data-layout="terminal"] .ip-chip {
+  font-family: var(--font-mono);
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 0;
+}
+[data-layout="terminal"] .ip-chip::before { content: "["; color: var(--faint); margin-right: 4px; }
+[data-layout="terminal"] .ip-chip::after { content: "]"; color: var(--faint); margin-left: 4px; }
+[data-layout="terminal"] .card-status {
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+[data-layout="terminal"] .search input,
+[data-layout="terminal"] .topo-search {
+  font-family: var(--font-mono);
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: rgba(51, 255, 102, 0.03);
+  color: var(--green);
+}
+[data-layout="terminal"] .search input:focus,
+[data-layout="terminal"] .topo-search:focus { box-shadow: inset 0 0 0 1px var(--green); outline: none; }
+[data-layout="terminal"] .topology-frame { border-radius: 2px; background: #0a0e0a; }
+[data-layout="terminal"] .admin-modal { border-radius: 2px; background: #060906; }
+/* phosphor topology: square green nodes, dashed inferred links, mono labels */
+[data-layout="terminal"] .topo-node-rect { rx: 0; fill: #0a0e0a; stroke: var(--border); }
+[data-layout="terminal"] .topo-node:hover .topo-node-rect { stroke: var(--green); fill: rgba(51, 255, 102, 0.06); }
+[data-layout="terminal"] .topo-wan-rect { fill: rgba(255, 176, 0, 0.06); stroke: var(--amber); }
+[data-layout="terminal"] .topo-name { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; fill: var(--green); }
+[data-layout="terminal"] .topo-ip, [data-layout="terminal"] .topo-edge-label { fill: var(--faint); }
+[data-layout="terminal"] .topo-svc { fill: var(--muted); font-family: var(--font-mono); }
+[data-layout="terminal"] .topo-edge.is-verified { stroke: var(--green); }
+[data-layout="terminal"] .topo-edge.is-inferred { stroke: var(--amber); }
+[data-layout="terminal"] .topo-particle-out { fill: var(--green); }
+[data-layout="terminal"] .topo-particle-back { fill: var(--violet); }
+[data-layout="terminal"] .topo-node circle { stroke: var(--cyan-bright); fill: rgba(51, 255, 102, 0.08); }
+
+/* ---- bento — glass object language: soft rounding, translucent fills ---- */
+[data-layout="bento"] .search input,
+[data-layout="bento"] .topo-search { border-radius: 12px; background: rgba(255, 255, 255, 0.03); }
+[data-layout="bento"] .ip-chip { border-radius: 999px; background: rgba(255, 255, 255, 0.04); }
+[data-layout="bento"] .card-status { border-radius: 999px; }
+[data-layout="bento"] .topology-frame { border-radius: calc(var(--radius) + 8px); background: linear-gradient(160deg, rgba(18, 20, 30, 0.85), rgba(11, 12, 18, 0.95)); }
+[data-layout="bento"] .admin-modal { border-radius: calc(var(--radius) + 8px); }
+[data-layout="bento"] .topo-node-rect { rx: 10; fill: rgba(15, 17, 26, 0.85); stroke: rgba(255, 255, 255, 0.14); }
+[data-layout="bento"] .topo-edge { stroke-linecap: round; }
+
+/* ---- columns — workbench object language: square hairlines everywhere ---- */
+[data-layout="columns"] .search input,
+[data-layout="columns"] .topo-search { border-radius: 4px; background: var(--panel); }
+[data-layout="columns"] .ip-chip, [data-layout="columns"] .card-status { border-radius: 4px; }
+[data-layout="columns"] .topology-frame { border-radius: 4px; background: var(--panel); }
+[data-layout="columns"] .admin-modal { border-radius: 4px; }
+[data-layout="columns"] .topo-node-rect { rx: 2; fill: var(--panel); stroke: var(--border); }
+[data-layout="columns"] .topo-name { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
+
+/* ---- multipane — newsprint object language: ink rules, serif voice ---- */
+[data-layout="multipane"] .search input,
+[data-layout="multipane"] .topo-search { border-radius: 2px; font-family: Georgia, serif; background: #0c0d10; }
+[data-layout="multipane"] .ip-chip { border-radius: 2px; border: 1px solid var(--border); background: transparent; text-transform: uppercase; letter-spacing: 0.06em; }
+[data-layout="multipane"] .card-status { border-radius: 2px; }
+[data-layout="multipane"] .topology-frame { border-radius: 2px; border: 3px double var(--border); background: #0c0d10; }
+[data-layout="multipane"] .admin-modal { border-radius: 2px; }
+[data-layout="multipane"] .topo-node-rect { rx: 0; fill: #0c0d10; stroke: var(--border-strong); }
+[data-layout="multipane"] .topo-name { font-family: Georgia, serif; font-weight: 600; }
+[data-layout="multipane"] .topo-edge-label { letter-spacing: 0.12em; }
+
+/* ---- minimal — zen ghost object language: no boxes, hairlines only ---- */
+[data-layout="minimal"] .search input,
+[data-layout="minimal"] .topo-search { border-radius: 8px; background: transparent; border-color: rgba(255, 255, 255, 0.08); }
+[data-layout="minimal"] .ip-chip { background: transparent; border: none; color: var(--faint); padding: 0; }
+[data-layout="minimal"] .card-status { background: transparent; border: none; color: var(--muted); }
+[data-layout="minimal"] .topology-frame { border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; background: rgba(255, 255, 255, 0.02); }
+[data-layout="minimal"] .admin-modal { border-radius: 12px; border-color: rgba(255, 255, 255, 0.08); }
+[data-layout="minimal"] .topo-node-rect { rx: 6; fill: none; stroke: rgba(255, 255, 255, 0.14); }
+[data-layout="minimal"] .topo-svc, [data-layout="minimal"] .topo-edge-label { display: none; } /* zen map shows names + edges only */
+[data-layout="minimal"] .topo-particle-out, [data-layout="minimal"] .topo-particle-back { opacity: 0.4; }
