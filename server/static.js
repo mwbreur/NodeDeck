@@ -31,7 +31,9 @@ const PUBLIC_ROOT_FILES = new Set([
   // Root-level only: the repository tree stays private either way.
   'theme.js', 'theme-picker.js', 'notify.js', 'boards.js', 'integrations.js',
   'topology-map.js', 'rule-editor.js', 'rules-panel.js', 'metrics-panel.js', 'assistant-panel.js',
-  'discovery-lib.js', 'discovery-panel.js'
+  'discovery-lib.js', 'discovery-panel.js',
+  // Columns preset grouping helpers (loaded by index.html before app.js).
+  'columns-groups.js'
 ]);
 
 /* Issue #80 introduced a blanket CSP; issue #98 tightens it to least privilege.

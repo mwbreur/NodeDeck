@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v5';
+var VERSION = 'nd-v6';
 var CORE = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ var CORE = [
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
   './style.css?v=19',
-  './layouts.css?v=2',
+  './layouts.css?v=3',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=1',
@@ -35,11 +35,14 @@ var CORE = [
   './rules-panel.js?v=1',
   './metrics-panel.js?v=1',
   './assistant-panel.js?v=3',
+  /* Columns preset grouping helpers ship before app.js; cache verbatim so the
+   * layout render hook works offline too (P2, SKILL §5). */
+  './columns-groups.js?v=1',
   /* Discovery UI ships as lib+panel from index.html; cache both verbatim
    * (issue #68 follow-through) so the admin tab works offline too. */
   './discovery-lib.js?v=1',
   './discovery-panel.js?v=1',
-  './app.js?v=32'
+  './app.js?v=33'
 ];
 
 self.addEventListener('install', function (event) {

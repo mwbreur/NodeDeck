@@ -122,23 +122,65 @@
   [data-layout="bento"] .card { grid-column: 1 / -1; }
 }
 
-/* ---- columns — Kanban flow grouped by host (P2 refines true grouping) ---- */
+/* ---- columns — Kanban flow grouped by host (P2 true grouping) ----
+   app.js reshapes #card-grid into .column-group containers ("Gateway & Network",
+   "Ubuntu .2 & Compute", "TrueNAS .5 & Storage", "Monitoring & Tooling", plus an
+   "Other Services" fallback bucket). Each group is a vertical stack of compact
+   row cards: icon + title + IP chip + a high-visibility live status dot fed by
+   the existing probe poller. Everything below is scoped under the columns
+   selector, so the default flow stays byte-identical; stacking kicks in on
+   narrow viewports via media queries. */
 [data-layout="columns"] #card-grid {
-  columns: 3 260px; /* vertical column flow; stacks on narrow screens */
+  display: flex;
+  align-items: stretch;
   gap: var(--pane-gap);
+}
+[data-layout="columns"] .column-group {
+  flex: 1 1 220px;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+}
+[data-layout="columns"] .column-head {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+  border-bottom: 1px solid var(--border-strong);
+  padding-bottom: 6px;
 }
 [data-layout="columns"] .card {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  break-inside: avoid;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: var(--font-size-dense);
 }
 [data-layout="columns"] .card-desc,
-[data-layout="columns"] .ip-chip { display: none; } /* compact row: icon + name + dot */
+[data-layout="columns"] .card-spark { display: none; } /* compact row: icon + name + IP + dot */
+[data-layout="columns"] .ip-chip {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-left: auto;
+}
+/* High-visibility live status dot (probe poller drives .card-status). */
+[data-layout="columns"] .card-status {
+  width: 12px;
+  height: 12px;
+  border-width: 2px; /* keeps the hollow 'unreachable' ring readable at size */
+}
+/* Narrow viewports stack the columns vertically instead of squeezing them. */
+@media (max-width: 900px) {
+  [data-layout="columns"] #card-grid { flex-direction: column; }
+  [data-layout="columns"] .column-group { flex: 1 1 auto; width: 100%; min-width: 0; }
+}
 
 /* ---- multipane — 3-pane newspaper split (P3 refines DOM panes) ---- */
 [data-layout="multipane"] .page {

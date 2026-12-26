@@ -1249,6 +1249,83 @@
     });
   }
 
+  /* ---------- Columns preset (P2): layout-guarded grouping hook ----------
+     While data-layout="columns" is active, the flat #card-grid flow is reshaped
+     into host/role columns ("Gateway & Network", "Ubuntu .2 & Compute",
+     "TrueNAS .5 & Storage", "Monitoring & Tooling", plus an "Other Services"
+     fallback). The grouping itself is pure (columns-groups.js → NodeDeckColumns)
+     so admin saves, edits and re-hosts re-slot cards on the next render. Card
+     elements are MOVED into .column-group containers — never duplicated or
+     rebuilt — so href, data-host, data-timeout, .card-status and data-svc all
+     survive for the probe/poller pipeline (SKILL §4 rule 7). Every other layout
+     strips the wrappers again and restores the pristine card order, keeping the
+     default DOM byte-clean; if columns-groups.js is unavailable the hook simply
+     no-ops and the compact flat flow stays intact. */
+  function isColumnsLayout() {
+    return document.documentElement && document.documentElement.getAttribute('data-layout') === 'columns';
+  }
+  /* Pristine card order captured while the grid holds bare cards only, so the
+     strip path can restore the default DOM ordering exactly. */
+  var columnsBaseOrder = null;
+
+  function syncColumnsGroups() {
+    var grid = document.getElementById('card-grid');
+    if (!grid) return;
+    var wrappers = Array.prototype.slice.call(grid.children).filter(function (el) {
+      return el.classList && el.classList.contains('column-group');
+    });
+    if (!isColumnsLayout()) {
+      if (!wrappers.length) { columnsBaseOrder = null; return; }
+      var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+      /* Unwrap: move every card back onto the grid, then drop the containers. */
+      wrappers.forEach(function (g) {
+        Array.prototype.slice.call(g.children).forEach(function (child) {
+          if (child.classList && child.classList.contains('card')) grid.appendChild(child);
+        });
+        g.remove();
+      });
+      /* Restore the pristine ordering captured before the first wrap. */
+      if (columnsBaseOrder) {
+        columnsBaseOrder.forEach(function (c) { if (grid.contains(c)) grid.appendChild(c); });
+      }
+      cards.forEach(function (c) { c.removeAttribute('data-column-group'); });
+      columnsBaseOrder = null;
+      return;
+    }
+    var ND = window.NodeDeckColumns;
+    if (!ND || typeof ND.columnsGroupFor !== 'function' || !Array.isArray(ND.GROUPS)) return; /* degrade: flat flow */
+    var gridCardsNow = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+    if (!gridCardsNow.length) { columnsBaseOrder = null; return; }
+    /* Capture the bare-grid order only when nothing is wrapped yet (fresh
+       render, admin innerHTML swap, or first activation of this layout). */
+    if (!wrappers.length) columnsBaseOrder = gridCardsNow.slice();
+    /* Bucket the CURRENT cards by group — recomputed from name/host every call,
+       so a saved admin edit moves a card into its new column on re-render. */
+    var buckets = Object.create(null);
+    gridCardsNow.forEach(function (card) {
+      var nameEl = card.querySelector('.card-name');
+      var gid = ND.columnsGroupFor(nameEl ? (nameEl.textContent || '') : '', card.getAttribute('data-host') || '');
+      card.setAttribute('data-column-group', gid);
+      if (!buckets[gid]) buckets[gid] = [];
+      buckets[gid].push(card);
+    });
+    /* Rebuild the column containers in registry order; appendChild MOVES the
+       existing card elements (poller attributes stay intact). */
+    ND.GROUPS.forEach(function (g) {
+      var list = buckets[g.id];
+      if (!list || !list.length) return;
+      var col = document.createElement('div');
+      col.className = 'column-group';
+      col.setAttribute('data-group-id', g.id);
+      var head = document.createElement('span');
+      head.className = 'column-head';
+      head.textContent = g.label;
+      col.appendChild(head);
+      list.forEach(function (card) { col.appendChild(card); });
+      grid.appendChild(col);
+    });
+  }
+
   /* Recompute everything that depends on the current card DOM (counts, pills, tilt, status dots) */
   function refreshCards() {
     var grid = document.getElementById('card-grid');
@@ -1280,6 +1357,7 @@
       statusState[cardKey(card, idx)] = 'unknown';
     });
     syncBentoTiles();
+    syncColumnsGroups();
     updateServiceCount();
     probeAll();
     applyFilters();

@@ -140,7 +140,10 @@ describe('app.js bento render hook is layout-guarded', () => {
     expect(appSrc).toMatch(/if \(!bento\) \{[\s\S]*?removeAttribute\('data-primary'\)[\s\S]*?hostChip\.remove\(\)[\s\S]*?metricChip\.remove\(\)/);
   });
   it('runs the hook on every card-DOM recompute and surfaces probe metrics into .tile-metric', () => {
-    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*updateServiceCount\(\);/);
+    /* P2 inserted syncColumnsGroups() between the bento hook and the count
+       recompute — assert the full chain instead of adjacency (state change is
+       legitimate; ordering inside refreshCards is still pinned). */
+    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);\s*\n\s*updateServiceCount\(\);/);
     expect(appSrc).toMatch(/card\.querySelector\('\.tile-metric'\)/);
     expect(appSrc).toMatch(/data-metric-state/);
     expect(appSrc).toMatch(/data-metric-latency/);
@@ -155,5 +158,92 @@ describe('interactive hooks survive the bento grid', () => {
   it('no inline script or on* handler was introduced (server CSP is script-src self)', () => {
     expect(htmlSrc).not.toMatch(/<script[^>]*>\s*[^<\s]/); /* inline JS body */
     expect(htmlSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
+  });
+});
+
+/* ---- Columns preset (P2) — file-level regression guards. The grouped-column
+   flow lives in scoped layouts.css rules plus the layout-guarded hook in app.js
+   delegating to the pure columns-groups.js module; these assertions would have
+   caught lost column scaffolding, unscoped styles, an unwired re-slot path, a
+   strip path that fails to restore the default DOM, or cache-drifted assets. */
+const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+const staticSrc = fs.readFileSync(path.join(ROOT, 'server/static.js'), 'utf8');
+
+describe('columns grouped-flow scaffolding', () => {
+  it('#card-grid becomes a horizontal flex row of host/role column groups', () => {
+    expect(cssSrc).toMatch(/\[data-layout="columns"\] #card-grid\s*\{[^}]*display: flex/);
+    expect(cssSrc).toMatch(/\[data-layout="columns"\] \.column-group\s*\{[^}]*flex-direction: column/);
+  });
+  it('every column-group/column-head rule stays scoped under the columns selector', () => {
+    /* Strip CSS comment blocks first so explanatory prose mentioning the
+       class names is not mistaken for an unscoped rule. */
+    const codeLines = [];
+    let inBlock = false;
+    cssSrc.split('\n').forEach((l) => {
+      if (inBlock) { if (l.includes('*/')) inBlock = false; return; }
+      if (l.includes('/*')) { if (!l.includes('*/')) inBlock = true; return; }
+      codeLines.push(l);
+    });
+    const lines = codeLines.filter((l) => l.includes('.column-group') || l.includes('.column-head'));
+    expect(lines.length, 'no columns scaffolding rules found in layouts.css').toBeGreaterThan(0);
+    lines.forEach((l) => {
+      expect(l, `unscoped columns rule: ${l}`).toMatch(/\[data-layout="columns"\]/);
+    });
+  });
+  it('row cards hide desc/spark but keep the IP chip and a high-visibility status dot', () => {
+    expect(cssSrc).toMatch(/\[data-layout="columns"\] \.card-desc,\s*\n\[data-layout="columns"\] \.card-spark \{ display: none; \}/);
+    expect(cssSrc).toMatch(/\[data-layout="columns"\] \.ip-chip\s*\{[^}]*font-family: var\(--font-mono\)/);
+    expect(cssSrc).toMatch(/\[data-layout="columns"\] \.card-status\s*\{[^}]*width: 12px/);
+  });
+  it('narrow viewports stack the columns vertically instead of squeezing them', () => {
+    expect(cssSrc).toMatch(/@media \(max-width: 900px\)[^]*\[data-layout="columns"\] #card-grid \{ flex-direction: column; \}/);
+  });
+});
+
+describe('app.js columns render hook is layout-guarded', () => {
+  it('ships isColumnsLayout + syncColumnsGroups delegating grouping to NodeDeckColumns', () => {
+    expect(appSrc).toContain('function isColumnsLayout');
+    expect(appSrc).toContain('function syncColumnsGroups');
+    expect(appSrc).toMatch(/ND\.columnsGroupFor\(nameEl \? \(nameEl\.textContent \|\| ''\) : '', card\.getAttribute\('data-host'\) \|\| ''\)/);
+  });
+  it('runs on every card-DOM recompute next to the bento hook (admin save → refreshCards path)', () => {
+    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*syncColumnsGroups\(\);/);
+    /* applyAdminOverrides (⚙ Save / layout swap) ends in refreshCards(), so a
+       saved re-host re-slots the card into its new column on the next render. */
+    expect(appSrc).toMatch(/function applyAdminOverrides[\s\S]*?refreshCards\(\);\s*\}/);
+  });
+  it('MOVES existing card elements into wrappers instead of rebuilding or duplicating them', () => {
+    expect(appSrc).toMatch(/list\.forEach\(function \(card\) \{ col\.appendChild\(card\); \}/);
+    expect(appSrc).not.toContain('cloneNode'); /* poller attrs (href/data-svc/data-host) survive by construction */
+  });
+  it('strips wrappers and restores the pristine order on every non-columns layout', () => {
+    expect(appSrc).toMatch(/if \(!isColumnsLayout\(\)\) \{[\s\S]*?g\.remove\(\);[\s\S]*?columnsBaseOrder\.forEach[\s\S]*?removeAttribute\('data-column-group'\)[\s\S]*?columnsBaseOrder = null/);
+  });
+  it('degrades gracefully when columns-groups.js is unavailable (flat compact flow)', () => {
+    expect(appSrc).toMatch(/if \(!ND \|\| typeof ND\.columnsGroupFor !== 'function' \|\| !Array\.isArray\(ND\.GROUPS\)\) return/);
+  });
+});
+
+describe('columns compatibility', () => {
+  it('cards are re-queried as descendants so filtering keeps working inside the groups', () => {
+    expect(appSrc).toContain("gridCards = Array.prototype.slice.call(grid.querySelectorAll('.card'));");
+    expect(appSrc).toMatch(/classList\.toggle\('is-hidden', !\(hostOk && queryOk\)\)/);
+  });
+  it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
+    expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
+    const colsAt = htmlSrc.indexOf('columns-groups.js');
+    const appAt = htmlSrc.indexOf('app.js?v=33');
+    expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
+    expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
+    expect(colsAt).toBeLessThan(appAt);
+  });
+  it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
+    expect(swSrc).toContain("var VERSION = 'nd-v6';");
+    expect(swSrc).toContain("'./layouts.css?v=3'");
+    expect(swSrc).toContain("'./columns-groups.js?v=1'");
+    expect(swSrc).toContain("'./app.js?v=33'");
+  });
+  it('server allowlist carries the new asset so static mode serves it', () => {
+    expect(staticSrc).toContain("'columns-groups.js'");
   });
 });
