@@ -14,7 +14,7 @@ var CORE = [
   /* Every asset index.html loads, with its EXACT cache-bust query string:
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
-  './style.css?v=18',
+  './style.css?v=19',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=1',
@@ -24,6 +24,7 @@ var CORE = [
   './alerts.js?v=1',
   './reports.js?v=1',
   './theme.js?v=2',
+  './theme-picker.js?v=1',
   './notify.js?v=1',
   './boards.js?v=1',
   './integrations.js?v=2',
@@ -32,7 +33,7 @@ var CORE = [
   './rules-panel.js?v=1',
   './metrics-panel.js?v=1',
   './assistant-panel.js?v=3',
-  './app.js?v=29'
+  './app.js?v=30'
 ];
 
 self.addEventListener('install', function (event) {

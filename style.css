@@ -771,3 +771,92 @@ pre.assistant-diff { font-family: var(--font-mono); font-size: 12px; color: var(
 .assistant-diff-row.is-add { border-color: rgba(52, 211, 153, .35); color: var(--green); }
 .assistant-diff-row.is-reject { border-color: rgba(248, 113, 113, .35); color: var(--red); }
 .assistant-diff-row.is-warn { border-color: rgba(251, 191, 36, .35); color: var(--amber); }
+
+/* ============================================================
+   THEME PICKER + FULL THEMES (theme-picker.js)
+   body[data-theme] carries the chosen look; body[data-fx='on'] arms
+   its effect layers. Colours/radius/type arrive as inline tokens from
+   theme-picker.js — this sheet adds structure, effects and per-theme
+   component personality. Motion is gated behind prefers-reduced-motion.
+   ============================================================ */
+
+/* ---------- picker UI (Admin ▸ Theme) ---------- */
+.theme-picker-note { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+.theme-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.theme-card { text-align: left; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; transition: border-color .15s ease, transform .15s ease; }
+.theme-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+.theme-card.is-active { border-color: var(--thread); box-shadow: 0 0 0 1px var(--thread), 0 10px 26px -14px rgba(0, 0, 0, .55); }
+.tp-swatches { display: flex; gap: 6px; margin-bottom: 9px; }
+.tp-swatch { width: 22px; height: 22px; border-radius: 7px; border: 1px solid rgba(0, 0, 0, .3); }
+.tp-name { display: block; font-family: var(--font-display); font-weight: 700; font-size: 14px; }
+.tp-blurb { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+.tp-fx { display: block; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; margin-top: 8px; }
+.tp-effects-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+/* ---------- paper grain (brutal + editorial), fx-armed ---------- */
+body[data-theme='brutal'][data-fx='on']::after,
+body[data-theme='paper'][data-fx='on']::after {
+    content: ''; position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    opacity: .35; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+}
+
+/* ---------- 1 · Aurora Glass: frosted cards + drifting colour blobs ---------- */
+body[data-theme='aurora'] .card { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+body[data-theme='aurora'] .card:hover { border-color: rgba(103, 232, 249, .45); box-shadow: 0 14px 34px -16px rgba(56, 189, 248, .3); }
+body[data-theme='aurora'][data-fx='on']::before {
+    content: ''; position: fixed; inset: -25%; z-index: 0; pointer-events: none;
+    background:
+        radial-gradient(40% 32% at 24% 24%, rgba(56, 189, 248, .17), transparent 70%),
+        radial-gradient(36% 28% at 78% 16%, rgba(167, 139, 250, .15), transparent 70%),
+        radial-gradient(32% 26% at 56% 82%, rgba(45, 212, 191, .11), transparent 72%);
+    filter: blur(28px);
+    animation: tpAuroraDrift 28s ease-in-out infinite alternate;
+}
+@keyframes tpAuroraDrift {
+    from { transform: translate3d(-2.5%, -1.5%, 0) scale(1); }
+    to   { transform: translate3d(2.5%, 2%, 0) scale(1.06); }
+}
+
+/* ---------- 2 · Neo-Brutalist Press: ink borders, hard shadows ---------- */
+body[data-theme='brutal'] .card { border-width: 2px; box-shadow: 6px 6px 0 var(--text); transition: transform .12s ease, box-shadow .12s ease; }
+body[data-theme='brutal'] .card:hover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--text); border-color: var(--thread); }
+body[data-theme='brutal'] .hero-title { text-transform: uppercase; letter-spacing: .01em; }
+body[data-theme='brutal'] .admin-btn { background: var(--thread); color: #fff; border: 2px solid var(--text); border-radius: 6px; box-shadow: 3px 3px 0 var(--text); }
+body[data-theme='brutal'] .admin-btn.ghost { background: var(--panel); color: var(--text); }
+
+/* ---------- 3 · Phosphor Terminal: scanlines, flicker, glow ---------- */
+body[data-theme='phosphor'][data-fx='on']::after {
+    content: ''; position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(74, 222, 128, .05) 0px, rgba(74, 222, 128, .05) 1px, transparent 1px, transparent 3px);
+    animation: tpFlicker 4s steps(2, end) infinite;
+}
+@keyframes tpFlicker { 0%, 91% { opacity: 1; } 92%, 95% { opacity: .6; } 96%, 100% { opacity: 1; } }
+body[data-theme='phosphor'][data-fx='on'] .hero-title,
+body[data-theme='phosphor'][data-fx='on'] .card-name { text-shadow: 0 0 12px rgba(74, 222, 128, .35); }
+
+/* ---------- 4 · Editorial Paper: quiet hairlines, warm shadows ---------- */
+body[data-theme='paper'] .card { box-shadow: none; }
+body[data-theme='paper'] .card:hover { border-color: var(--thread); box-shadow: 0 8px 22px -14px rgba(42, 37, 28, .25); }
+body[data-theme='paper'] .admin-btn { background: var(--panel); border-color: var(--border-strong); color: var(--text); }
+body[data-theme='paper'] .assistant-reply, body[data-theme='paper'] pre.assistant-diff, body[data-theme='paper'] .assistant-diff-row { background: rgba(42, 37, 28, .04); }
+
+/* ---------- 5 · Synthwave Neon: gradient night, neon grid horizon ---------- */
+body[data-theme='synth'] { background: linear-gradient(180deg, var(--bg) 0%, #1a0b33 62%, var(--bg) 100%); }
+body[data-theme='synth'] .hero-title { text-shadow: 0 0 26px rgba(255, 78, 205, .4), 0 0 64px rgba(34, 211, 238, .2); }
+body[data-theme='synth'] .card { box-shadow: 0 0 20px -10px rgba(255, 78, 205, .3), inset 0 0 26px rgba(34, 211, 238, .05); }
+body[data-theme='synth'] .card:hover { border-color: rgba(34, 211, 238, .5); box-shadow: 0 0 26px -8px rgba(34, 211, 238, .35), 0 12px 30px -16px rgba(255, 78, 205, .3); }
+body[data-theme='synth'][data-fx='on'] .bg-grid {
+    opacity: .5;
+    background-image: linear-gradient(rgba(255, 78, 205, .16) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(34, 211, 238, .13) 1px, transparent 1px);
+}
+body[data-theme='synth'][data-fx='on'] .bg-horizon {
+    background: linear-gradient(to bottom, transparent 55%, rgba(255, 78, 205, .2) 76%, rgba(34, 211, 238, .12) 100%);
+}
+
+/* quiet motion: effects freeze to a static layer for reduced-motion users */
+@media (prefers-reduced-motion: reduce) {
+    body[data-fx='on']::before, body[data-fx='on']::after { animation: none !important; }
+    .theme-card { transition: none; }
+}

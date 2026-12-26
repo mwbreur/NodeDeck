@@ -29,7 +29,7 @@ const PUBLIC_ROOT_FILES = new Set([
   'alerts.js', 'reports.js', 'sw.js', 'manifest.webmanifest',
   // Dashboard modules loaded by index.html (admin panels + integrations).
   // Root-level only: the repository tree stays private either way.
-  'theme.js', 'notify.js', 'boards.js', 'integrations.js',
+  'theme.js', 'theme-picker.js', 'notify.js', 'boards.js', 'integrations.js',
   'topology-map.js', 'rule-editor.js', 'rules-panel.js', 'metrics-panel.js', 'assistant-panel.js'
 ]);
 

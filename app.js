@@ -1542,8 +1542,13 @@
     if (panel) window.NodeDeckAssistantPanel.open(panel);
   }
 
+  /* Studio first (its colour tweaks layer underneath), picker last so the
+     chosen full theme rides on top and re-applies cleanly on every load. */
   if (window.NodeDeckTheme && window.NodeDeckTheme.buildStudio) {
-    window.NodeDeckTheme.buildStudio(document.getElementById('admin-panel-theme'));
+    window.NodeDeckTheme.buildStudio(document.getElementById('theme-studio-host'));
+  }
+  if (window.NodeDeckThemePicker && window.NodeDeckThemePicker.buildPicker) {
+    window.NodeDeckThemePicker.buildPicker(document.getElementById('theme-picker-host'));
   }
   if (window.NodeDeckNotify && window.NodeDeckNotify.buildSettings) {
     window.NodeDeckNotify.buildSettings(document.getElementById('admin-panel-alerts'));
