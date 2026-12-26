@@ -84,3 +84,76 @@ describe('FOUC guard drift check', () => {
     expect(valid).toEqual(TP.LAYOUT_ORDER);
   });
 });
+
+/* ---- Bento telemetry preset (P1) — file-level regression guards. The bento
+   refinement lives entirely in scoped layouts.css rules plus the layout-guarded
+   render hook in app.js; these assertions would have caught a dropped hero
+   merge, lost primary-host spans, unscoped tile styles or stripped hooks. */
+const ROOT = path.resolve(new URL('.', import.meta.url).pathname, '..');
+const cssSrc = fs.readFileSync(path.join(ROOT, 'layouts.css'), 'utf8');
+const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+const htmlSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+describe('bento hero + KPI merge', () => {
+  it('hero is an asymmetric 12-column grid: scene span 7, stats cell span 5', () => {
+    expect(cssSrc).toContain('[data-layout="bento"] .hero');
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero\s*\{[^}]*grid-template-columns: repeat\(12, 1fr\)/);
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-scene\s*\{[^}]*grid-column: span 7/);
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-stats\s*\{[^}]*grid-column: span 5/);
+    expect(cssSrc).toContain('[data-layout="bento"] .hero-kicker { grid-column: 1 / -1; }');
+  });
+  it('each KPI counter renders as a bordered glass tile', () => {
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-stats \.stat\s*\{[^}]*backdrop-filter: blur/);
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-scene\s*\{[^}]*backdrop-filter: blur/);
+  });
+});
+
+describe('bento telemetry tiles', () => {
+  it('cards are span-4 glass tiles; primary hosts 192.0.2.1/.5 span 6', () => {
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.card\s*\{[^}]*grid-column: span 4/);
+    expect(cssSrc).toMatch(/\[data-layout="bento"\] \.card\s*\{[^}]*backdrop-filter: blur/);
+    expect(cssSrc).toContain('[data-layout="bento"] .card[data-primary="true"] { grid-column: span 6; }');
+  });
+  it('host-tag and metric styles stay scoped under the bento selector', () => {
+    const tileLines = cssSrc.split('\n').filter((l) => l.includes('.tile-host') || l.includes('.tile-metric'));
+    expect(tileLines.length, 'no bento tile rules found in layouts.css').toBeGreaterThan(0);
+    tileLines.forEach((l) => {
+      expect(l, `unscoped tile rule: ${l}`).toMatch(/\[data-layout="bento"\]/);
+    });
+  });
+  it('narrow screens stack tiles instead of overflowing the 12-column plane', () => {
+    expect(cssSrc).toMatch(/@media \(max-width: 900px\)[^]*\[data-layout="bento"\] \.card \{ grid-column: span 6; \}/);
+    expect(cssSrc).toMatch(/@media \(max-width: 620px\)[^]*\[data-layout="bento"\] \.card \{ grid-column: 1 \/ -1; \}/);
+  });
+});
+
+describe('app.js bento render hook is layout-guarded', () => {
+  it('ships syncBentoTiles with primary-IP tagging and host-tag map', () => {
+    expect(appSrc).toContain('function syncBentoTiles');
+    expect(appSrc).toContain('function isBentoLayout');
+    expect(appSrc).toMatch(/BENTO_PRIMARY_IPS = \['192\.0\.2\.1', '192\.0\.2\.5'\]/);
+    expect(appSrc).toMatch(/ubuntu: 'Ubuntu \.2'/);
+    expect(appSrc).toMatch(/truenas: 'TrueNAS \.5'/);
+    expect(appSrc).toMatch(/lan: 'LAN \.1\/\.8\/\.9'/);
+  });
+  it('strips tile additions on every non-bento layout so the default DOM stays pristine', () => {
+    expect(appSrc).toMatch(/if \(!bento\) \{[\s\S]*?removeAttribute\('data-primary'\)[\s\S]*?hostChip\.remove\(\)[\s\S]*?metricChip\.remove\(\)/);
+  });
+  it('runs the hook on every card-DOM recompute and surfaces probe metrics into .tile-metric', () => {
+    expect(appSrc).toMatch(/syncBentoTiles\(\);\s*\n\s*updateServiceCount\(\);/);
+    expect(appSrc).toMatch(/card\.querySelector\('\.tile-metric'\)/);
+    expect(appSrc).toMatch(/data-metric-state/);
+    expect(appSrc).toMatch(/data-metric-latency/);
+  });
+});
+
+describe('interactive hooks survive the bento grid', () => {
+  it('filter pills, quick actions, palette, board bar and topology keep their ids in index.html', () => {
+    ['filter-pills', 'refresh-all', 'copy-digest', 'pal', 'board-bar', 'topology-svg', 'hero-service-count', 'card-grid']
+      .forEach((id) => expect(htmlSrc, `#${id} missing`).toContain(`id="${id}"`));
+  });
+  it('no inline script or on* handler was introduced (server CSP is script-src self)', () => {
+    expect(htmlSrc).not.toMatch(/<script[^>]*>\s*[^<\s]/); /* inline JS body */
+    expect(htmlSrc).not.toMatch(/\son(click|change|input|load|keydown|error)\s*=/i);
+  });
+});

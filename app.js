@@ -408,6 +408,22 @@
     if (ts) tip += ' · checked ' + agoText(ts);
     dot.setAttribute('title', tip);
     dot.setAttribute('aria-label', label);
+    /* Bento telemetry tiles surface sampled metrics (state · latency_ms) from
+       the probe engine that feeds the History/Rules sampling. The tile element
+       only exists while data-layout="bento" is active, so every other layout
+       is untouched. status_code is server-only (SKILL §2): if a server-mode
+       enrichment ever sets data-status-code on the card the tile surfaces it —
+       client probes never produce one. */
+    var tile = card.querySelector('.tile-metric');
+    if (tile) {
+      var txt = STATE_LABEL[state] || STATE_LABEL.unknown;
+      if (latencyMs != null) txt += ' · ' + latencyMs + ' ms';
+      var code = card.getAttribute('data-status-code');
+      if (code) txt += ' · HTTP ' + code;
+      tile.textContent = txt;
+      card.setAttribute('data-metric-state', state);
+      if (latencyMs != null) card.setAttribute('data-metric-latency', String(latencyMs));
+    }
   }
 
   /* Stable per-service key for probe history (issue #12): data-svc is set by
@@ -1183,6 +1199,56 @@
       '<div class="card-meta">' + meta.join('') + '</div></a>';
   }
 
+  /* ---------- Bento telemetry tiles (P1): layout-guarded render hook ----------
+     While data-layout="bento" is active, service cards carry a host filter tag
+     chip and a sampled-metric row, and primary hosts (192.0.2.1 / 192.0.2.5)
+     are tagged data-primary="true" so layouts.css can span them wider (span 6
+     vs the default span 4). Every other layout strips these additions again —
+     the default DOM stays byte-pristine and the picker swap is reversible. */
+  var BENTO_PRIMARY_IPS = ['192.0.2.1', '192.0.2.5'];
+  var BENTO_HOST_TAGS = {
+    ubuntu: 'Ubuntu .2', truenas: 'TrueNAS .5', lan: 'LAN .1/.8/.9', tooling: 'Portal Tooling'
+  };
+  function isBentoLayout() {
+    return document.documentElement && document.documentElement.getAttribute('data-layout') === 'bento';
+  }
+  function syncBentoTiles() {
+    var bento = isBentoLayout();
+    gridCards.forEach(function (card, idx) {
+      var hostChip = card.querySelector('.tile-host');
+      var metricChip = card.querySelector('.tile-metric');
+      if (!bento) {
+        if (card.hasAttribute('data-primary')) card.removeAttribute('data-primary');
+        if (hostChip) hostChip.remove();
+        if (metricChip) metricChip.remove();
+        return;
+      }
+      var ipEl = card.querySelector('.ip-chip');
+      var ip = ipEl ? (ipEl.textContent || '').trim() : '';
+      if (BENTO_PRIMARY_IPS.indexOf(ip) !== -1) card.setAttribute('data-primary', 'true');
+      else card.removeAttribute('data-primary');
+      if (!hostChip) {
+        var host = card.getAttribute('data-host') || '';
+        var tag = Object.prototype.hasOwnProperty.call(BENTO_HOST_TAGS, host) ? BENTO_HOST_TAGS[host] : '';
+        if (tag) {
+          hostChip = document.createElement('span');
+          hostChip.className = 'tile-host';
+          hostChip.textContent = tag;
+          var body = card.querySelector('.card-body');
+          if (body) body.appendChild(hostChip); else card.appendChild(hostChip);
+        }
+      }
+      if (!metricChip) {
+        metricChip = document.createElement('span');
+        metricChip.className = 'tile-metric';
+        var st = statusState[cardKey(card, idx)] || 'unknown';
+        metricChip.textContent = STATE_LABEL[st] || STATE_LABEL.unknown;
+        var metaEl = card.querySelector('.card-meta');
+        if (metaEl) metaEl.appendChild(metricChip); else card.appendChild(metricChip);
+      }
+    });
+  }
+
   /* Recompute everything that depends on the current card DOM (counts, pills, tilt, status dots) */
   function refreshCards() {
     var grid = document.getElementById('card-grid');
@@ -1213,6 +1279,7 @@
       }
       statusState[cardKey(card, idx)] = 'unknown';
     });
+    syncBentoTiles();
     updateServiceCount();
     probeAll();
     applyFilters();

@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v4';
+var VERSION = 'nd-v5';
 var CORE = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ var CORE = [
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
   './style.css?v=19',
-  './layouts.css?v=1',
+  './layouts.css?v=2',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=1',
@@ -39,7 +39,7 @@ var CORE = [
    * (issue #68 follow-through) so the admin tab works offline too. */
   './discovery-lib.js?v=1',
   './discovery-panel.js?v=1',
-  './app.js?v=31'
+  './app.js?v=32'
 ];
 
 self.addEventListener('install', function (event) {

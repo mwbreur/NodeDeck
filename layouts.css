@@ -43,15 +43,26 @@
 .lp-name { font-weight: 600; }
 .lp-blurb { color: var(--muted); font-size: 0.8rem; line-height: 1.35; }
 
-/* ---- bento — asymmetric 12-column widget grid (P1) ---- */
+/* ---- bento — asymmetric 12-column widget grid (P1 telemetry refinement) ---- */
 [data-layout="bento"] .hero {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
   gap: var(--pane-gap);
   align-items: stretch;
 }
+/* Hero header and the KPI strip merge onto one bento plane: the kicker spans
+   the full width, the title scene takes an asymmetric 7 columns as a glass
+   widget, and the four counters (Hosts/Services/Firewall/Uptime) sit in a
+   5-column side cell — each counter its own bordered glass tile. */
 [data-layout="bento"] .hero-kicker { grid-column: 1 / -1; }
-[data-layout="bento"] .hero-scene { grid-column: span 7; }
+[data-layout="bento"] .hero-scene {
+  grid-column: span 7;
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--panel);
+  backdrop-filter: blur(8px); /* glassmorphic hero widget */
+  padding: var(--card-padding);
+}
 [data-layout="bento"] .hero-stats {
   grid-column: span 5;
   display: grid;
@@ -59,11 +70,19 @@
   gap: var(--pane-gap);
   align-content: center;
 }
+[data-layout="bento"] .hero-stats .stat {
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  min-width: 0; /* the bento cell sizes it — no overflow from the base rule */
+}
 [data-layout="bento"] #card-grid {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
   gap: var(--pane-gap);
 }
+/* Service cards become telemetry tiles: bordered, rounded, glassmorphic. */
 [data-layout="bento"] .card {
   grid-column: span 4;
   border: 1px solid var(--border-strong);
@@ -73,8 +92,35 @@
   padding: var(--card-padding);
 }
 /* Primary hosts (192.0.2.1 / 192.0.2.5) render wider — app.js tags them
-   data-primary on re-render; static markup keeps span 4 until then. */
+   data-primary="true" on every re-render while the bento layout is active
+   (syncBentoTiles); static markup keeps span 4 until then. */
 [data-layout="bento"] .card[data-primary="true"] { grid-column: span 6; }
+/* Host filter tag + sampled-metric row inside each tile. app.js injects these
+   elements only while data-layout="bento" is active and strips them again on
+   every other layout, so the default DOM stays pristine. */
+[data-layout="bento"] .tile-host {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--cyan);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 2px 8px;
+}
+[data-layout="bento"] .tile-metric {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+/* Narrow screens stack the widgets instead of overflowing the 12-col plane. */
+@media (max-width: 900px) {
+  [data-layout="bento"] .hero-scene,
+  [data-layout="bento"] .hero-stats { grid-column: 1 / -1; }
+  [data-layout="bento"] .card { grid-column: span 6; }
+}
+@media (max-width: 620px) {
+  [data-layout="bento"] .card { grid-column: 1 / -1; }
+}
 
 /* ---- columns — Kanban flow grouped by host (P2 refines true grouping) ---- */
 [data-layout="columns"] #card-grid {
