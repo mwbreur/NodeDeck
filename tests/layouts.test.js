@@ -239,11 +239,11 @@ describe('columns compatibility', () => {
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
   });
- it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* TUI equalizer + ASCII backdrop bumped app.js ?v=36→37 and sparkline.js
-       ?v=1→2, purged via nd-v12 (SKILL §5); layouts/columns stay verbatim. */
-    expect(swSrc).toContain("var VERSION = 'nd-v12';");
-    expect(swSrc).toContain("'./layouts.css?v=8'");
+  it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
+    /* Theme audit bumped layouts.css ?v=8→9, purged via nd-v13 (SKILL §5);
+       app.js/sparkline/columns stay verbatim at their TUI-pass versions. */
+    expect(swSrc).toContain("var VERSION = 'nd-v13';");
+    expect(swSrc).toContain("'./layouts.css?v=9'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
     expect(swSrc).toContain("'./app.js?v=37'");
@@ -556,5 +556,27 @@ describe('chrome pass — every preset looks like what it is described as', () =
     expect(css).toContain('[data-layout="terminal"] .card-name::before');
     expect(css).toContain('[data-layout="terminal"] .ip-chip::before');
     expect(css).toContain('[data-layout="minimal"] .topo-svc'); /* zen map hides service lists */
+  });
+});
+
+/* ---- Theme audit fixes (2026-12-26) — three defects found by the headless
+   pass over all six layouts: zen tiles overflowed their 64px box (icon half
+   above the card + stray meta flat line), terminal topo sub-labels used the
+   near-invisible --faint phosphor, and multipane crushed every map label to
+   ~4-5px via viewBox downscale. File-level guards so a refactor cannot
+   silently re-break any of the three. */
+describe('theme audit fixes', () => {
+  it('zen tiles hide meta/arrow and kill the column gap so the icon fits the tile', () => {
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.card\s*\{[^}]*gap: 0/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.card-meta[^}]*display: none/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.ext-arrow[^}]*display: none/);
+  });
+  it('terminal topo sub-labels use bright phosphor green, not the ~3.7:1 faint', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"\] \.topo-ip[^}]*fill: var\(--green\); opacity: 0\.6/);
+    expect(cssSrc).toMatch(/\[data-layout="terminal"\] \.topo-svc[^}]*opacity: 0\.85/);
+  });
+  it('multipane bumps topo label sizes so the half-scale viewBox stays legible', () => {
+    expect(cssSrc).toMatch(/@media \(min-width: 1101px\)\s*\{[^}]*\[data-layout="multipane"\] \.topo-name\s*\{\s*font-size: 20px/);
+    expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.topo-edge-label\s*\{\s*font-size: 16px/);
   });
 });

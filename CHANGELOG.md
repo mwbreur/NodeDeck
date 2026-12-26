@@ -18,6 +18,18 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   reduced motion gets one static frame. Other layouts are unchanged. Cache:
   app.js ?v=37, sparkline.js ?v=2, sw VERSION nd-v12.
 
+### Fixed
+- **Theme audit — three cross-layout defects** (headless pass over all six
+  presets): Minimal/zen tiles now hide `.card-meta` + `.ext-arrow` and zero
+  the column gap, so the icon centres fully inside the 64px tile (previously
+  it overflowed half above the card with a stray flat line beneath); Terminal
+  topology sub-labels (IP/service/edge) switch from the ~3.7:1 `--faint`
+  phosphor to `--green` at 0.6/0.85 opacity so they read on the animated dark
+  map; Multipane bumps topology label sizes above 1100px viewports so the
+  half-scale viewBox no longer crushes IP/service/edge text to ~4-5px.
+  Cache: layouts.css ?v=9, sw VERSION nd-v13. Three regression guards added
+  in `tests/layouts.test.js`.
+
 ## [1.1.6] — 2026-12-26
 
 ### Added

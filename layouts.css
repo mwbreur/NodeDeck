@@ -317,14 +317,15 @@
   justify-items: center;
 }
 [data-layout="minimal"] .card {
-  position: relative;               /* anchors the corner status dot + tooltip */
-  width: var(--zen-tile);
-  height: var(--zen-tile);
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+ position: relative;               /* anchors the corner status dot + tooltip */
+ width: var(--zen-tile);
+ height: var(--zen-tile);
+ align-items: center;
+ justify-content: center;
+ padding: 0;
+  gap: 0;                          /* base column gap would overflow the 64px tile */
+ border: 1px solid var(--border);
+ border-radius: var(--radius);
 }
 [data-layout="minimal"] .card-icon img { width: 36px; height: 36px; }
 [data-layout="minimal"] .card-glyph { font-size: 1.4rem; }
@@ -332,7 +333,9 @@
 [data-layout="minimal"] .card-name,
 [data-layout="minimal"] .card-desc,
 [data-layout="minimal"] .card-spark,
-[data-layout="minimal"] .ip-chip { display: none; }
+[data-layout="minimal"] .ip-chip,
+[data-layout="minimal"] .card-meta,  /* its border-top was the stray flat line under the icon */
+[data-layout="minimal"] .ext-arrow { display: none; }
 [data-layout="minimal"] .card-status { position: absolute; top: 4px; right: 4px; }
 /* Hover/focus tooltip: description + IP surfaced from data-min-tip (stamped by the
    guarded hook from the card's own DOM — CSS-driven, no JS per hover). */
@@ -692,8 +695,10 @@
 [data-layout="terminal"] .topo-node:hover .topo-node-rect { stroke: var(--green); fill: rgba(51, 255, 102, 0.06); }
 [data-layout="terminal"] .topo-wan-rect { fill: rgba(255, 176, 0, 0.06); stroke: var(--amber); }
 [data-layout="terminal"] .topo-name { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; fill: var(--green); }
-[data-layout="terminal"] .topo-ip, [data-layout="terminal"] .topo-edge-label { fill: var(--faint); }
-[data-layout="terminal"] .topo-svc { fill: var(--muted); font-family: var(--font-mono); }
+/* Audit fix: --faint phosphor (rgb 26,122,58) is ~3.7:1 on the animated dark
+   map — sub-labels read as invisible. Use bright green at partial opacity. */
+[data-layout="terminal"] .topo-ip, [data-layout="terminal"] .topo-edge-label { fill: var(--green); opacity: 0.6; }
+[data-layout="terminal"] .topo-svc { fill: var(--green); opacity: 0.85; font-family: var(--font-mono); }
 [data-layout="terminal"] .topo-edge.is-verified { stroke: var(--green); }
 [data-layout="terminal"] .topo-edge.is-inferred { stroke: var(--amber); }
 [data-layout="terminal"] .topo-particle-out { fill: var(--green); }
@@ -729,6 +734,15 @@
 [data-layout="multipane"] .topo-node-rect { rx: 0; fill: #0c0d10; stroke: var(--border-strong); }
 [data-layout="multipane"] .topo-name { font-family: Georgia, serif; font-weight: 600; }
 [data-layout="multipane"] .topo-edge-label { letter-spacing: 0.12em; }
+/* Audit fix: the newsprint centre pane renders the 1200-unit viewBox at ~half
+   scale, crushing every label to ~4-5px. Bump sizes so IP/service/edge text
+   survives the downscale legibly (≤1100px panes stack full-width — no bump). */
+@media (min-width: 1101px) {
+  [data-layout="multipane"] .topo-name { font-size: 20px; }
+  [data-layout="multipane"] .topo-ip { font-size: 18px; }
+  [data-layout="multipane"] .topo-svc { font-size: 19px; }
+  [data-layout="multipane"] .topo-edge-label { font-size: 16px; letter-spacing: 0.05em; }
+}
 
 /* ---- minimal — zen ghost object language: no boxes, hairlines only ---- */
 [data-layout="minimal"] .search input,
