@@ -51,10 +51,13 @@
   align-items: stretch;
 }
 /* Hero header and the KPI strip merge onto one bento plane: the kicker spans
-   the full width, the title scene takes an asymmetric 7 columns as a glass
-   widget, and the four counters (Hosts/Services/Firewall/Uptime) sit in a
-   5-column side cell — each counter its own bordered glass tile. */
-[data-layout="bento"] .hero-kicker { grid-column: 1 / -1; }
+   the full width but hugs its text (justify-self) so its ±50px decorative
+   side threads flank the kicker instead of anchoring to a full-bleed box —
+   at narrow viewports the right thread would otherwise poke past the page.
+   The title scene takes an asymmetric 7 columns as a glass widget, and the
+   four counters (Hosts/Services/Firewall/Uptime) sit in a 5-column side
+   cell — each counter its own bordered glass tile. */
+[data-layout="bento"] .hero-kicker { grid-column: 1 / -1; justify-self: center; }
 [data-layout="bento"] .hero-scene {
   grid-column: span 7;
   border: 1px solid var(--border-strong);
@@ -336,6 +339,21 @@
 [data-layout="minimal"] .ip-chip,
 [data-layout="minimal"] .card-meta,  /* its border-top was the stray flat line under the icon */
 [data-layout="minimal"] .ext-arrow { display: none; }
+/* Repo cards carry no icon — centre the language chip as the tile glyph and
+   drop the meta row so nothing overflows the 64px zen box. */
+[data-layout="minimal"] .repo-head { gap: 0; align-items: center; justify-content: center; }
+[data-layout="minimal"] .repo-lang {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--faint);
+  letter-spacing: 0.04em;
+  text-align: center;
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-layout="minimal"] .repo-meta { display: none; }
 [data-layout="minimal"] .card-status { position: absolute; top: 4px; right: 4px; }
 /* Hover/focus tooltip: description + IP surfaced from data-min-tip (stamped by the
    guarded hook from the card's own DOM — CSS-driven, no JS per hover). */

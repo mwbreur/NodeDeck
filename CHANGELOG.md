@@ -30,6 +30,22 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   Cache: layouts.css ?v=9, sw VERSION nd-v13. Three regression guards added
   in `tests/layouts.test.js`.
 
+- **Narrow-viewport admin tabs + zen repo tiles** (full cross-layout check at
+  1440px and 820px): the ~840px nowrap tab row wrapped onto extra rows below
+  900px instead of clipping tail tabs off-screen (chrome-level, all layouts);
+  minimal repo cards centre a language chip as the tile glyph and hide the
+  meta row so nothing overflows the 64px zen box. Cache: style.css ?v=20,
+  layouts.css ?v=10, sw VERSION nd-v14. Two more regression guards added.
+
+- **Bento hero-kicker phantom overflow** — in Bento Telemetry the subnet
+  kicker stretched across all 12 hero columns, so its ±50px decorative side
+  threads anchored to the full-bleed box instead of flanking the text; the
+  right thread poked ~17px past an 820px viewport (page scrollWidth 837).
+  `justify-self: center` lets the grid item hug its text again — threads sit
+  beside the kicker, horizontal scroll is gone. Cache: layouts.css ?v=11,
+  sw VERSION nd-v15; the bento kicker guard in `tests/layouts.test.js` now
+  asserts justify-self.
+
 ## [1.1.6] — 2026-12-26
 
 ### Added

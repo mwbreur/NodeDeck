@@ -91,6 +91,7 @@ describe('FOUC guard drift check', () => {
    merge, lost primary-host spans, unscoped tile styles or stripped hooks. */
 const ROOT = path.resolve(new URL('.', import.meta.url).pathname, '..');
 const cssSrc = fs.readFileSync(path.join(ROOT, 'layouts.css'), 'utf8');
+const styleSrc = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
 const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 const htmlSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
@@ -100,7 +101,7 @@ describe('bento hero + KPI merge', () => {
     expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero\s*\{[^}]*grid-template-columns: repeat\(12, 1fr\)/);
     expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-scene\s*\{[^}]*grid-column: span 7/);
     expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-stats\s*\{[^}]*grid-column: span 5/);
-    expect(cssSrc).toContain('[data-layout="bento"] .hero-kicker { grid-column: 1 / -1; }');
+    expect(cssSrc).toContain('[data-layout="bento"] .hero-kicker { grid-column: 1 / -1; justify-self: center; }');
   });
   it('each KPI counter renders as a bordered glass tile', () => {
     expect(cssSrc).toMatch(/\[data-layout="bento"\] \.hero-stats \.stat\s*\{[^}]*backdrop-filter: blur/);
@@ -240,10 +241,13 @@ describe('columns compatibility', () => {
     expect(colsAt).toBeLessThan(appAt);
   });
   it('cache discipline: sw CORE carries changed assets verbatim and VERSION purges old caches', () => {
-    /* Theme audit bumped layouts.css ?v=8→9, purged via nd-v13 (SKILL §5);
-       app.js/sparkline/columns stay verbatim at their TUI-pass versions. */
-    expect(swSrc).toContain("var VERSION = 'nd-v13';");
-    expect(swSrc).toContain("'./layouts.css?v=9'");
+    /* Full-check pass bumped style.css ?v=19→20 and layouts.css ?v=9→10,
+       purged via nd-v14 (SKILL §5); the bento hero-kicker overflow fix then
+       bumped layouts.css ?v=10→11, purged via nd-v15; app.js/sparkline/
+       columns verbatim. */
+    expect(swSrc).toContain("var VERSION = 'nd-v15';");
+    expect(swSrc).toContain("'./layouts.css?v=11'");
+    expect(swSrc).toContain("'./style.css?v=20'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
     expect(swSrc).toContain("'./app.js?v=37'");
@@ -578,5 +582,12 @@ describe('theme audit fixes', () => {
   it('multipane bumps topo label sizes so the half-scale viewBox stays legible', () => {
     expect(cssSrc).toMatch(/@media \(min-width: 1101px\)\s*\{[^}]*\[data-layout="multipane"\] \.topo-name\s*\{\s*font-size: 20px/);
     expect(cssSrc).toMatch(/\[data-layout="multipane"\] \.topo-edge-label\s*\{\s*font-size: 16px/);
+  });
+  it('zen repo cards centre a language chip and hide the meta row (no tile overflow)', () => {
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.repo-meta[^}]*display: none/);
+    expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.repo-lang\s*\{[^}]*text-overflow: ellipsis/);
+  });
+  it('admin tab row wraps on narrow viewports instead of clipping tail tabs', () => {
+    expect(styleSrc).toMatch(/@media \(max-width: 900px\)\s*\{\s*\.admin-tabs\s*\{\s*flex-wrap: wrap/);
   });
 });
