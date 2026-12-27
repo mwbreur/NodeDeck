@@ -28,6 +28,15 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   app.js ?v=37, sparkline.js ?v=2, sw VERSION nd-v12.
 
 ### Fixed
+- **TUI banner box geometry** — the `NODEDECK · HOME LAB CONSOLE` frame no
+  longer carries a ~20-space whitespace void: rows are built programmatically
+  from the title (two spaces either side), so all three lines are always the
+  same length and the box hugs its label. Borders switched to pure ASCII
+  (`+`/`=`/`|`): box-drawing glyphs measure wider than letters under some mono
+  faces (DejaVu Sans Mono: 9.031 vs 9.0px advance at 15px) which tilts the
+  right edge; ASCII advances are canonical in every monospace font, so the
+  frame stays square everywhere. `.term-header` also names fallback mono faces
+  before generic monospace. app.js ?v=38, layouts.css ?v=13, nd-v17.
 - **Theme audit — three cross-layout defects** (headless pass over all six
   presets): Minimal/zen tiles now hide `.card-meta` + `.ext-arrow` and zero
   the column gap, so the icon centres fully inside the 64px tile (previously

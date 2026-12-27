@@ -458,7 +458,9 @@
   white-space: pre;
   overflow-x: auto;
   color: var(--cyan);
-  font-family: var(--font-mono);
+  /* Box-drawing glyphs must stay full-cell in every fallback: name the
+     common system mono faces that carry them before generic monospace. */
+  font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas', monospace;
   margin: 8px 0;
 }
 /* CONSOLE status bar — live counts + clock row under the banner */

@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v16';
+var VERSION = 'nd-v17';
 var CORE = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ var CORE = [
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
   './style.css?v=20',
-  './layouts.css?v=12',
+  './layouts.css?v=13',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=2',
@@ -48,7 +48,7 @@ var CORE = [
   /* TUI pure-ASCII topology renderer rides layouts.css; cached verbatim so
    * the terminal map works offline too. */
   './topology-ascii.js?v=1',
-  './app.js?v=37'
+  './app.js?v=38'
 ];
 
 self.addEventListener('install', function (event) {

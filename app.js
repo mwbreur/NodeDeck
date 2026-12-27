@@ -1742,11 +1742,23 @@
   /* setInterval handle for the CONSOLE status bar tick — assigned only while null
      and cleared on every non-terminal pass, so no timer leaks across swaps. */
   var terminalTimer = null;
-  var TERM_BANNER = [
-    '╔══════════════════════════════════════════════════╗',
-    '║  NODEDECK · HOME LAB CONSOLE                     ║',
-    '╚══════════════════════════════════════════════════╝'
-  ];
+  var TERM_TITLE = 'NODEDECK · HOME LAB CONSOLE';
+  /* Banner geometry is computed, not hand-padded: the frame hugs the title
+     with two spaces either side, so no row can drift in length and there is
+     no trailing whitespace void inside the box. Borders are pure ASCII —
+     box-drawing glyphs measure wider than letters under some mono faces
+     (DejaVu Sans Mono: 9.031 vs 9.0px at 15px), which tilts the right edge;
+     ASCII advances are canonical in every monospace font, so edges align
+     on any machine. */
+  var TERM_BANNER = (function () {
+    var inner = TERM_TITLE.length + 4; /* title + two spaces either side */
+    var edge = '+' + '='.repeat(inner) + '+';
+    return [
+      edge,
+      '|' + '  ' + TERM_TITLE + '  |',
+      edge
+    ];
+  })();
 
   function isTerminalLayout() {
     return document.documentElement && document.documentElement.getAttribute('data-layout') === 'terminal';

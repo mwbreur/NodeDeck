@@ -235,7 +235,7 @@ describe('columns compatibility', () => {
   it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
     expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
     const colsAt = htmlSrc.indexOf('columns-groups.js');
-    const appAt = htmlSrc.indexOf('app.js?v=37'); /* TUI equalizer/ASCII backdrop cache-bust: app.js v=36->37 */
+    const appAt = htmlSrc.indexOf('app.js?v=38'); /* banner-fix pass bumped app.js v=37->38 */
     expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
@@ -247,13 +247,14 @@ describe('columns compatibility', () => {
        columns verbatim. */
     /* ASCII topology pass bumped layouts.css ?v=11→12 and added
        topology-ascii.js verbatim, purged via nd-v16 (SKILL §5). */
-    expect(swSrc).toContain("var VERSION = 'nd-v16';");
-    expect(swSrc).toContain("'./layouts.css?v=12'");
+    /* Banner-fix pass bumped layouts.css ?v=12→13 and app.js ?v=37→38, purged via nd-v17. */
+    expect(swSrc).toContain("var VERSION = 'nd-v17';");
+    expect(swSrc).toContain("'./layouts.css?v=13'");
     expect(swSrc).toContain("'./topology-ascii.js?v=1'");
     expect(swSrc).toContain("'./style.css?v=20'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
-    expect(swSrc).toContain("'./app.js?v=37'");
+    expect(swSrc).toContain("'./app.js?v=38'");
  });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");
@@ -502,8 +503,13 @@ describe('app.js terminal hooks are layout-guarded with full teardown', () => {
     /* the generated furniture (banner, console bar, captions, CLI) is removed on teardown */
     expect(appSrc).toContain("['.term-header', '.console-bar', '.term-thead', '.term-cli'].forEach(function (sel) {");
   });
-  it('ASCII banner is decorative only — aria-hidden, box-drawing frame, real h1 untouched', () => {
-    expect(appSrc).toContain("'║  NODEDECK · HOME LAB CONSOLE                     ║'");
+  it('ASCII banner is decorative only — aria-hidden, pure-ASCII frame, real h1 untouched', () => {
+    /* Banner geometry computed from the title with ASCII borders: no
+       hand-padded rows (no drift, no whitespace void) and canonical glyph
+       advances on every mono face (box-drawing glyphs can measure wider). */
+    expect(appSrc).toContain("var TERM_TITLE = 'NODEDECK · HOME LAB CONSOLE';");
+    expect(appSrc).toMatch(/TERM_BANNER = \(function[\s\S]*?inner = TERM_TITLE\.length \+ 4;[\s\S]*?'='.repeat\(inner\)/);
+    expect(appSrc).not.toContain('HOME LAB CONSOLE                     ║');
     expect(appSrc).toMatch(/header\.setAttribute\('aria-hidden', 'true'\)/);
   });
   it('CONSOLE bar reads the existing statusState vocabulary — no parallel probe bookkeeping', () => {
@@ -612,7 +618,7 @@ describe('terminal ascii topology', () => {
   });
   it('index.html ships the module before app.js and the allowlist carries it', () => {
     const at = htmlSrc.indexOf('topology-ascii.js?v=1');
-    const appAt = htmlSrc.indexOf('app.js?v=37');
+    const appAt = htmlSrc.indexOf('app.js?v=38');
     expect(at, 'topology-ascii script missing').toBeGreaterThan(-1);
     expect(appAt).toBeGreaterThan(-1);
     expect(at).toBeLessThan(appAt);
