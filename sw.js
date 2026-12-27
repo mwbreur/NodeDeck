@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v15';
+var VERSION = 'nd-v16';
 var CORE = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ var CORE = [
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
   './style.css?v=20',
-  './layouts.css?v=11',
+  './layouts.css?v=12',
   './probe.js?v=2',
   './history.js?v=1',
   './sparkline.js?v=2',
@@ -45,6 +45,9 @@ var CORE = [
   /* Minimal zen startpage hook (P4) and terminal TUI hook (P5) ride app.js +
    * layouts.css; bumped verbatim with VERSION nd-v9 so old caches purge
    * (SKILL §5). */
+  /* TUI pure-ASCII topology renderer rides layouts.css; cached verbatim so
+   * the terminal map works offline too. */
+  './topology-ascii.js?v=1',
   './app.js?v=37'
 ];
 

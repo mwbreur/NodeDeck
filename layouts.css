@@ -722,6 +722,22 @@
 [data-layout="terminal"] .topo-particle-out { fill: var(--green); }
 [data-layout="terminal"] .topo-particle-back { fill: var(--violet); }
 [data-layout="terminal"] .topo-node circle { stroke: var(--cyan-bright); fill: rgba(51, 255, 102, 0.08); }
+/* ---- TUI pure-ASCII topology (topology-ascii.js) ---- */
+[data-layout="terminal"] .section-eyebrow { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--faint); }
+[data-layout="terminal"] .section-eyebrow::before { content: "[ "; color: var(--green); }
+[data-layout="terminal"] .section-eyebrow::after { content: " ]"; color: var(--green); }
+
+/* Slab lettering replaces the visual h2; keep it screen-reader accessible. */
+[data-layout="terminal"] #topology-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px; }
+[data-layout="terminal"] .term-topo-banner { font-family: var(--font-mono); color: var(--green); text-shadow: 0 0 14px rgba(51, 255, 102, 0.35); white-space: pre; line-height: 1.05; margin: 0 0 16px; overflow-x: auto; }
+
+/* SVG map + legend give way to the text grid in this preset only. */
+[data-layout="terminal"] #topology-svg { display: none; }
+[data-layout="terminal"] .topology-legend { display: none; }
+[data-layout="terminal"] .term-topo-map { font-family: var(--font-mono); color: var(--green); white-space: pre; line-height: 1.25; text-shadow: 0 0 8px rgba(51, 255, 102, 0.22); overflow-x: auto; margin: 0 0 14px; }
+[data-layout="terminal"] .term-topo-map .pa-out { color: var(--green-bright, #7dff9a); text-shadow: 0 0 10px rgba(51, 255, 102, 0.65); font-weight: 700; }
+[data-layout="terminal"] .term-topo-map .pa-back { color: #67e8f9; text-shadow: 0 0 10px rgba(103, 232, 249, 0.6); font-weight: 700; }
+
 
 /* ---- bento — glass object language: soft rounding, translucent fills ---- */
 [data-layout="bento"] .search input,

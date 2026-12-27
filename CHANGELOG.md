@@ -10,6 +10,15 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
 ## [Unreleased]
 
 ### Added
+- **Terminal/TUI pure-ASCII network topology** — under `data-layout="terminal"`
+  the animated SVG map is replaced by a monospace box-drawing grid rendered by
+  the new `topology-ascii.js` (`?v=1`): bracket node boxes for WAN/pfSense/
+  Juniper EX4200 and the four LAN hosts with animated block pulses (█ outbound,
+  ▒ inbound) along the pfSense → switch → bus tree at an ~8 fps CRT cadence;
+  `prefers-reduced-motion` gets one static frame. The section head gains slab-
+  font ASCII lettering ("NETWORK / TOPOLOGY", aria-hidden; the real h2 stays
+  screen-reader accessible) plus bracketed `[ 02 — NETWORK ]` eyebrow chrome.
+  SVG + legend hidden in this preset only; every other layout untouched.
 - **Terminal/TUI equalizer uptime trend + ASCII backdrop** — the Terminal
   preset renders each card's uptime/latency history as a 1980s LED-segment
   meter (stacked bars, green→amber→red, `sparkline.js` `renderLed`) instead

@@ -245,8 +245,11 @@ describe('columns compatibility', () => {
        purged via nd-v14 (SKILL §5); the bento hero-kicker overflow fix then
        bumped layouts.css ?v=10→11, purged via nd-v15; app.js/sparkline/
        columns verbatim. */
-    expect(swSrc).toContain("var VERSION = 'nd-v15';");
-    expect(swSrc).toContain("'./layouts.css?v=11'");
+    /* ASCII topology pass bumped layouts.css ?v=11→12 and added
+       topology-ascii.js verbatim, purged via nd-v16 (SKILL §5). */
+    expect(swSrc).toContain("var VERSION = 'nd-v16';");
+    expect(swSrc).toContain("'./layouts.css?v=12'");
+    expect(swSrc).toContain("'./topology-ascii.js?v=1'");
     expect(swSrc).toContain("'./style.css?v=20'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
@@ -589,5 +592,30 @@ describe('theme audit fixes', () => {
   });
   it('admin tab row wraps on narrow viewports instead of clipping tail tabs', () => {
     expect(styleSrc).toMatch(/@media \(max-width: 900px\)\s*\{\s*\.admin-tabs\s*\{\s*flex-wrap: wrap/);
+  });
+});
+
+describe('terminal ascii topology', () => {
+  const asciiSrc = fs.readFileSync(path.join(ROOT, 'topology-ascii.js'), 'utf8');
+  it('module listens for layout events and honours reduced motion', () => {
+    expect(asciiSrc).toContain("'nodedeck:layout'");
+    expect(asciiSrc).toContain('prefers-reduced-motion');
+    expect(asciiSrc).toMatch(/█/);
+    expect(asciiSrc).toMatch(/▒/);
+  });
+  it('terminal CSS hides the SVG map and styles the text grid + slab banner', () => {
+    expect(cssSrc).toMatch(/\[data-layout="terminal"\] #topology-svg\s*\{\s*display: none/);
+    expect(cssSrc).toMatch(/\.term-topo-map\s*\{[^}]*white-space: pre/);
+    expect(cssSrc).toMatch(/\.term-topo-banner[\s\S]*?text-shadow/);
+    expect(cssSrc).toMatch(/\[data-layout="terminal"\] #topology-heading[\s\S]*?clip: rect\(0 0 0 0\)/);
+    expect(cssSrc).toMatch(/\[data-layout="terminal"\] \.section-eyebrow::before\s*\{\s*content: "\[ "/);
+  });
+  it('index.html ships the module before app.js and the allowlist carries it', () => {
+    const at = htmlSrc.indexOf('topology-ascii.js?v=1');
+    const appAt = htmlSrc.indexOf('app.js?v=37');
+    expect(at, 'topology-ascii script missing').toBeGreaterThan(-1);
+    expect(appAt).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(appAt);
+    expect(staticSrc).toContain("'topology-ascii.js'");
   });
 });

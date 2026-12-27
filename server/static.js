@@ -33,7 +33,9 @@ const PUBLIC_ROOT_FILES = new Set([
   'topology-map.js', 'rule-editor.js', 'rules-panel.js', 'metrics-panel.js', 'assistant-panel.js',
   'discovery-lib.js', 'discovery-panel.js',
   // Columns preset grouping helpers (loaded by index.html before app.js).
-  'columns-groups.js'
+  'columns-groups.js',
+  // TUI pure-ASCII topology renderer (terminal preset, loaded before app.js).
+  'topology-ascii.js'
 ]);
 
 /* Issue #80 introduced a blanket CSP; issue #98 tightens it to least privilege.
