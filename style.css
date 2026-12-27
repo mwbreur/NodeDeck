@@ -489,6 +489,11 @@ body {
 .admin-close { background: none; border: 1px solid var(--border); color: var(--muted); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 15px; line-height: 1; }
 .admin-close:hover { color: var(--text); border-color: var(--border-strong); }
 .admin-tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+/* Narrow viewports: the ~840px nowrap tab row cannot fit — wrap onto extra
+   rows instead of clipping the tail tabs off-screen (chrome-level, all layouts). */
+@media (max-width: 900px) {
+  .admin-tabs { flex-wrap: wrap; }
+}
 .admin-tab { background: none; border: none; color: var(--muted); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .admin-tab.is-active { color: var(--text); border-bottom-color: var(--thread); }
 .admin-body { padding: 16px 20px; overflow-y: auto; flex: 1; min-height: 0; }
