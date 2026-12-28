@@ -477,12 +477,22 @@
   font-size: var(--font-size-dense);
 }
 [data-layout="terminal"] .term-clock { margin-left: auto; color: var(--cyan-bright); }
+/* Segmented up/down/unknown readouts — ASCII [+]/[-]/[?] markers, state-colored. */
+[data-layout="terminal"] .term-counts { display: flex; gap: 14px; text-transform: uppercase; letter-spacing: 0.06em; }
+[data-layout="terminal"] .tc-up { color: var(--green); text-shadow: 0 0 8px rgba(51, 255, 102, 0.3); }
+[data-layout="terminal"] .tc-down { color: var(--red); }
+[data-layout="terminal"] .tc-unk { color: var(--faint); }
 /* hero shrinks to phosphor prose-free form (P4 precedent: decorative hiding only) */
 [data-layout="terminal"] .hero-sub,
 [data-layout="terminal"] .hero-floor { display: none; }
 [data-layout="terminal"] .hero-kicker { color: var(--faint); }
-/* sticky CLI bar pinned to the viewport bottom; log region above the prompt line */
-[data-layout="terminal"] .page { padding-bottom: 150px; }
+/* sticky CLI bar pinned to the viewport bottom; log region above the prompt line.
+   The footer sits OUTSIDE main, so end-of-page clearance lives on body::after:
+   worst-case bar = 96px log cap + ~55px chrome < 160px spacer. The scroll cue
+   is fixed at the viewport bottom too — the CLI bar replaces it under this skin. */
+[data-layout="terminal"] .page { padding-bottom: 24px; }
+[data-layout="terminal"] body::after { content: ""; display: block; height: 180px; }
+[data-layout="terminal"] .scroll-cue { display: none; }
 [data-layout="terminal"] .term-cli {
   position: fixed;
   left: 0;
@@ -495,7 +505,7 @@
   font-size: var(--font-size-dense);
   z-index: 40;
 }
-[data-layout="terminal"] .term-log { max-height: 30vh; overflow-y: auto; }
+[data-layout="terminal"] .term-log { max-height: 96px; overflow-y: auto; }
 [data-layout="terminal"] .term-log:empty { display: none; }
 [data-layout="terminal"] .term-log-line { color: var(--muted); }
 [data-layout="terminal"] .term-line { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
@@ -638,11 +648,26 @@
 }
 [data-layout="terminal"] .hero-title::before { content: "> "; color: var(--cyan-bright); }
 [data-layout="terminal"] .hero-title .grad-text { color: var(--cyan-bright); }
+/* Full TUI stat tiles: bracketed phosphor readouts, glowing numerals, hover pulse. */
 [data-layout="terminal"] .hero-stats .stat {
+  border: 1px solid var(--border-strong);
   border-radius: 2px;
-  background: rgba(51, 255, 102, 0.04);
+  background: #060906;
+  font-family: var(--font-mono);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-[data-layout="terminal"] .hero-stats .stat-num { color: var(--green); }
+[data-layout="terminal"] .hero-stats .stat:hover {
+  border-color: var(--green);
+  box-shadow: 0 0 12px rgba(51, 255, 102, 0.2);
+}
+[data-layout="terminal"] .hero-stats .stat-num {
+  color: var(--green);
+  font-weight: 700;
+  text-shadow: 0 0 10px rgba(51, 255, 102, 0.35);
+}
+[data-layout="terminal"] .hero-stats .stat-num::before { content: "[ "; color: var(--faint); }
+[data-layout="terminal"] .hero-stats .stat-num::after { content: " ]"; color: var(--faint); }
+[data-layout="terminal"] .hero-stats .stat-label { letter-spacing: 0.14em; color: var(--faint); }
 [data-layout="terminal"] .pill,
 [data-layout="terminal"] .qa-btn {
   font-family: var(--font-mono);
@@ -683,6 +708,23 @@
 /* ---- terminal — full TUI object language: brackets, tags, phosphor map ---- */
 [data-layout="terminal"] .card-name::before { content: "[ "; color: var(--faint); }
 [data-layout="terminal"] .card-name::after { content: " ]"; color: var(--faint); }
+/* Service + repo cards share the phosphor panel language: dark tile, hairline
+   frame, green glow on hover — one object identity across both grids. */
+[data-layout="terminal"] #card-grid .card,
+[data-layout="terminal"] #repo-grid .card {
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: #060906;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+[data-layout="terminal"] #card-grid .card:hover,
+[data-layout="terminal"] #repo-grid .card:hover {
+  border-color: var(--green);
+  box-shadow: 0 0 12px rgba(51, 255, 102, 0.18);
+}
+[data-layout="terminal"] .card-name { font-family: var(--font-mono); letter-spacing: 0.02em; }
+[data-layout="terminal"] .repo-lang,
+[data-layout="terminal"] .repo-meta { font-family: var(--font-mono); color: var(--faint); }
 [data-layout="terminal"] .ip-chip {
   font-family: var(--font-mono);
   background: transparent;
@@ -728,6 +770,51 @@
 [data-layout="terminal"] .section-eyebrow { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--faint); }
 [data-layout="terminal"] .section-eyebrow::before { content: "[ "; color: var(--green); }
 [data-layout="terminal"] .section-eyebrow::after { content: " ]"; color: var(--green); }
+/* Section titles take the shell-prompt voice: "> " prefix, phosphor glow.
+   Dashed hairline divider replaces the orange gradient sweep. */
+[data-layout="terminal"] .section-head h2 {
+  font-family: var(--font-mono);
+  color: var(--green);
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 10px rgba(51, 255, 102, 0.3);
+}
+[data-layout="terminal"] .section-head h2::before { content: "> "; color: var(--cyan-bright); }
+[data-layout="terminal"] .section-sub { font-family: var(--font-mono); color: var(--muted); }
+[data-layout="terminal"] .section-sub::before { content: "// "; color: var(--faint); }
+[data-layout="terminal"] .section-line {
+  background: repeating-linear-gradient(90deg, rgba(51, 255, 102, 0.35) 0 8px, transparent 8px 16px);
+}
+/* Download rows: terminal file listings — "$ name" prompts, faint metadata,
+   framed rows. Icons are decorative (imgs alt="", glyph span ornamental) and
+   clash with the phosphor skin, so they hide under this preset only. */
+[data-layout="terminal"] .download-row a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: #060906;
+  padding: 8px 12px;
+  margin: 0 0 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+[data-layout="terminal"] .download-row a:hover {
+  border-color: var(--green);
+  box-shadow: 0 0 12px rgba(51, 255, 102, 0.18);
+}
+[data-layout="terminal"] .dl-icon { display: none; }
+[data-layout="terminal"] .dl-name { color: var(--green); }
+[data-layout="terminal"] .dl-name::before { content: "$ "; color: var(--cyan-bright); }
+[data-layout="terminal"] .dl-meta { color: var(--faint); font-size: var(--font-size-dense); }
+[data-layout="terminal"] .copy-btn {
+  font-family: var(--font-mono);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+}
+[data-layout="terminal"] .copy-btn:hover { color: var(--green); border-color: var(--green); }
 
 /* Slab lettering replaces the visual h2; keep it screen-reader accessible. */
 [data-layout="terminal"] #topology-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px; }
@@ -803,7 +890,11 @@
   font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas', monospace;
   color: var(--green);
   text-shadow: 0 0 14px rgba(51, 255, 102, 0.3);
-  font-size: clamp(6px, 2.1vw, 16px);
+  /* Fit gate, not a guess: 78 cols x ~0.6em advance must stay inside the widest
+     padded column at every viewport (main padding 40px + hero inset up to 88px).
+     clamp(6px, 2.1vw, ...) outgrew the container below ~780px and painted an
+     overflow-x scrollbar beside the art; this formula always fits. */
+  font-size: min(16px, max(6px, calc((100vw - 128px) / 47)));
   line-height: 1.12;
   letter-spacing: 0;
   white-space: pre;

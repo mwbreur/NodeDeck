@@ -235,7 +235,7 @@ describe('columns compatibility', () => {
   it('index.html loads the grouping module externally before app.js (CSP script-src self)', () => {
     expect(htmlSrc).toContain('<script src="columns-groups.js?v=1"></script>');
     const colsAt = htmlSrc.indexOf('columns-groups.js');
-    const appAt = htmlSrc.indexOf('app.js?v=38'); /* banner-fix pass bumped app.js v=37->38 */
+    const appAt = htmlSrc.indexOf('app.js?v=39'); /* TUI full-skin pass bumped app.js v=38->39 */
     expect(colsAt, 'columns-groups script missing').toBeGreaterThan(-1);
     expect(appAt, 'app.js bump missing').toBeGreaterThan(-1);
     expect(colsAt).toBeLessThan(appAt);
@@ -251,10 +251,11 @@ describe('columns compatibility', () => {
     /* Mobile-header + admin-tab wrap fix bumped style.css ?v=20→21, purged via nd-v18. */
     /* ASCII-topo purity pass bumped topology-ascii.js ?v=1→2, purged via nd-v19. */
     /* Figlet-Slant banner pass bumped topology-ascii.js ?v=2→3, purged via nd-v20. */
-    /* Hero-wordmark pass embedded the figlet Slant hero as .hero-ascii <pre>,
-       bumped layouts.css ?v=13→14, purged via nd-v21 (SKILL §5). */
-    expect(swSrc).toContain("var VERSION = 'nd-v21';");
-    expect(swSrc).toContain("'./layouts.css?v=14'");
+    /* TUI full-skin pass re-skinned stats/console/headings/cards/downloads and
+       fixed the hero-ascii scrollbar + CLI bottom overlap; bumped layouts.css
+       ?v=14→15 and app.js ?v=38→39, purged via nd-v22 (SKILL §5). */
+    expect(swSrc).toContain("var VERSION = 'nd-v22';");
+    expect(swSrc).toContain("'./layouts.css?v=15'");
     /* hero wordmark contract: pre present, hidden by default, shown under terminal only */
     expect(htmlSrc).toContain('<pre class="hero-ascii" aria-hidden="true">');
     expect(cssSrc).toContain('.hero-ascii { display: none; }');
@@ -272,7 +273,7 @@ describe('columns compatibility', () => {
     expect(swSrc).toContain("'./style.css?v=21'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
-    expect(swSrc).toContain("'./app.js?v=38'");
+    expect(swSrc).toContain("'./app.js?v=39'");
  });
   it('server allowlist carries the new asset so static mode serves it', () => {
     expect(staticSrc).toContain("'columns-groups.js'");
@@ -643,7 +644,7 @@ describe('terminal ascii topology', () => {
   });
   it('index.html ships the module before app.js and the allowlist carries it', () => {
     const at = htmlSrc.indexOf('topology-ascii.js?v=3');
-    const appAt = htmlSrc.indexOf('app.js?v=38');
+    const appAt = htmlSrc.indexOf('app.js?v=39');
     expect(at, 'topology-ascii script missing').toBeGreaterThan(-1);
     expect(appAt).toBeGreaterThan(-1);
     expect(at).toBeLessThan(appAt);

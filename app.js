@@ -1783,7 +1783,13 @@
       if (s === 'up') up++; else if (s === 'down') down++; else other++;
     });
     var countsEl = bar.querySelector('.term-counts');
-    if (countsEl) countsEl.textContent = '● ' + up + ' up  ○ ' + down + ' down  ? ' + other + ' unknown';
+    /* ASCII [+]/[-]/[?] markers replace the ●/○/? glyphs (pure-ASCII house rule);
+       counts are integers derived from statusState keys, so innerHTML is safe
+       here and lets the TUI skin state-color each segment via .tc-* spans. */
+    if (countsEl) countsEl.innerHTML =
+      '<span class="tc tc-up">[+] ' + up + ' up</span>' +
+      '<span class="tc tc-down">[-] ' + down + ' down</span>' +
+      '<span class="tc tc-unk">[?] ' + other + ' unknown</span>';
     var clockEl = bar.querySelector('.term-clock');
     if (clockEl) {
       var now = new Date();
