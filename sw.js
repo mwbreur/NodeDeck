@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v19';
+var VERSION = 'nd-v20';
 var CORE = [
   './',
   './index.html',
@@ -47,7 +47,7 @@ var CORE = [
    * (SKILL §5). */
   /* TUI pure-ASCII topology renderer rides layouts.css; cached verbatim so
    * the terminal map works offline too. */
-  './topology-ascii.js?v=2',
+  './topology-ascii.js?v=3',
   './app.js?v=38'
 ];
 

@@ -4,7 +4,7 @@
  * .topology-frame is replaced (CSS hides it) by a monospace text grid built
  * from +, - and | characters: bracket node boxes for WAN / pfSense / Juniper
  * EX4200 and the four LAN hosts, with animated arrow pulses travelling the
- * pfSense → switch → hosts tree (> outbound, < inbound). A slab-font ASCII
+ * pfSense → switch → hosts tree (> outbound, < inbound). A figlet-Slant ASCII
  * banner lettering "NETWORK / TOPOLOGY" heads the section as aria-hidden
  * decoration; the real h2 stays screen-reader accessible (visually clipped
  * by terminal CSS). The map mirrors the SVG topology data in app.js.
@@ -24,30 +24,27 @@
   var LAYOUT_EVENT = 'nodedeck:layout';
   var FRAME_MS = 130; /* ~8 fps — deliberate CRT cadence, not silky-smooth */
 
-  /* ---------- slab font: five-row block glyphs, letters joined by one column ---------- */
-  var FONT = {
-    N: ['#   #', '##  #', '# # #', '#  ##', '#   #'],
-    E: ['####', '#   ', '#### ', '#   ', '####'],
-    T: ['#####', '  #  ', '  #  ', '  #  ', '  #  '],
-    W: ['#   #', '#   #', '# # #', '## ##', '#   #'],
-    O: [' ### ', '#   #', '#   #', '#   #', ' ### '],
-    R: ['#### ', '#   #', '#### ', '#  # ', '#   #'],
-    K: ['#  # ', '# #  ', '##   ', '# #  ', '#  # '],
-    Y: ['#   #', ' # # ', '  #  ', '  #  ', '  #  '],
-    P: ['#### ', '#   #', '#### ', '#    ', '#    '],
-    G: [' ### ', '#    ', '#  ##', '#   #', ' ### '],
-    L: ['#    ', '#    ', '#    ', '#    ', '#####']
-  };
+  /* ---------- banner lettering: figlet Slant wordmark, verbatim ----------
+   * Generated offline with the npm `figlet` package (Slant font) — the same
+   * generator families asciiart.eu / artascii.com offer. Pure ASCII glyphs
+   * (/ \ _ | . , < space) so every column keeps a canonical monospace
+   * advance; trailing spaces trimmed per row.
+   */
+  var TERM_TOPO_ART = [
+    "    _   _______________       ______  ____  __ __",
+    "   / | / / ____/_  __/ |     / / __ \\/ __ \\/ //_/",
+    "  /  |/ / __/   / /  | | /| / / / / / /_/ / ,<",
+    " / /|  / /___  / /   | |/ |/ / /_/ / _, _/ /| |",
+    "/_/ |_/_____/ /_/    |__/|__/\\____/_/ |_/_/ |_|",
+    "",
+    "  __________  ____  ____  __    ____  ________  __",
+    " /_  __/ __ \\/ __ \\/ __ \\/ /   / __ \\/ ____/\\ \\/ /",
+    "  / / / / / / /_/ / / / / /   / / / / / __   \\  /",
+    " / / / /_/ / ____/ /_/ / /___/ /_/ / /_/ /   / /",
+    "/_/  \\____/_/    \\____/_____/\\____/\\____/   /_/"
+  ];
 
-  function slabWord(word) {
-    var glyphs = [];
-    for (var i = 0; i < word.length; i++) glyphs.push(FONT[word[i]] || ['     ', '     ', '     ', '     ', '     ']);
-    var out = ['', '', '', '', ''];
-    glyphs.forEach(function (g) {
-      for (var r = 0; r < 5; r++) out[r] += g[r] + ' ';
-    });
-    return out.join('\n');
-  }
+  function topoBanner() { return TERM_TOPO_ART.join('\n'); }
 
   /* ---------- grid builder ---------- */
   var COLS = 96;
@@ -256,13 +253,13 @@
     var frame = document.querySelector('.topology-frame');
     if (!section || !frame) return;
 
-    /* slab banner above the section head — decorative, aria-hidden */
+    /* figlet-Slant banner above the section head — decorative, aria-hidden */
     var banner = section.querySelector('.term-topo-banner');
     if (!banner) {
       banner = document.createElement('pre');
       banner.className = 'term-topo-banner';
       banner.setAttribute('aria-hidden', 'true');
-      banner.textContent = slabWord('NETWORK') + '\n' + slabWord('TOPOLOGY');
+      banner.textContent = topoBanner();
       section.insertBefore(banner, section.firstChild);
     }
 
@@ -303,5 +300,5 @@
     sync();
   }
 
-  window.NodeDeckAsciiTopo = { sync: sync, slabWord: slabWord };
+  window.NodeDeckAsciiTopo = { sync: sync, topoBanner: topoBanner };
 })();

@@ -28,6 +28,13 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   app.js ?v=37, sparkline.js ?v=2, sw VERSION nd-v12.
 
 ### Fixed
+- **Terminal topology banner upgraded to gallery-grade lettering** — the
+  "NETWORK / TOPOLOGY" heading above the ASCII netmap swaps the crude # slab
+  glyphs for a verbatim figlet **Slant**-font wordmark (generated offline with
+  the npm `figlet` package — the same generator family asciiart.eu / artascii.com
+  offer). All 11 rows are pure ASCII (/ \ _ | . , <), so every column keeps a
+  canonical monospace advance and the lettering stays crisp. Exposed as
+  `NodeDeckAsciiTopo.topoBanner()`; `topology-ascii.js ?v=2→3`, purged via nd-v20.
 - **Terminal ASCII network map now renders clean lines** — the pure-ASCII
   topology grid (`topology-ascii.js`) was built from box-drawing glyphs
   (─│┌┐└┘┬┴) and block pulses (█▒), whose advances are non-canonical in
