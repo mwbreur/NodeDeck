@@ -521,6 +521,11 @@
 [data-layout="terminal"] .page { padding-bottom: 24px; }
 [data-layout="terminal"] body::after { content: ""; display: block; height: 180px; }
 [data-layout="terminal"] .scroll-cue { display: none; }
+/* The UPTIME/LINK hud strip (.hud: fixed bottom-left, z-index 40) measured
+   landing INSIDE the .term-cli rect on production (#hud-lat hitsCli=true) —
+   identical replacement logic to .scroll-cue: the CLI bar owns the bottom
+   band under this skin, so the hud is hidden and nothing paints beneath it. */
+[data-layout="terminal"] .hud { display: none; }
 [data-layout="terminal"] .term-cli {
   position: fixed;
   left: 0;
