@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, runMigrations, MIGRATIONS } from '../server/db';
-import { AuthError, createAuth } from '../server/auth';
+import { createAuth } from '../server/auth';
 
 // Issue #42 acceptance: first-run setup and login are atomic with their
 // audit writes. A simulated audit failure rolls the account/session back so

@@ -17,7 +17,6 @@ function createScheduler(options) {
   let timer = null;
   // Readiness lifecycle: idle -> starting -> ready -> stopped.
   let state = 'idle';
-  let cycleRunning = false;
   let currentCycle = null;
   let activeController = null;
   let inFlight = 0;

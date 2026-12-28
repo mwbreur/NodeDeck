@@ -6,7 +6,7 @@
  * they are never written to the cache, so stale dashboard data cannot be replayed. */
 'use strict';
 
-var VERSION = 'nd-v17';
+var VERSION = 'nd-v18';
 var CORE = [
   './',
   './index.html',
@@ -15,7 +15,7 @@ var CORE = [
   /* Every asset index.html loads, with its EXACT cache-bust query string:
    * cache keys are full request URLs, so a bare path never matches. */
   './tokens.css?v=1',
-  './style.css?v=20',
+  './style.css?v=21',
   './layouts.css?v=13',
   './probe.js?v=2',
   './history.js?v=1',

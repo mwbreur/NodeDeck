@@ -248,10 +248,11 @@ describe('columns compatibility', () => {
     /* ASCII topology pass bumped layouts.css ?v=11→12 and added
        topology-ascii.js verbatim, purged via nd-v16 (SKILL §5). */
     /* Banner-fix pass bumped layouts.css ?v=12→13 and app.js ?v=37→38, purged via nd-v17. */
-    expect(swSrc).toContain("var VERSION = 'nd-v17';");
+    /* Mobile-header + admin-tab wrap fix bumped style.css ?v=20→21, purged via nd-v18. */
+    expect(swSrc).toContain("var VERSION = 'nd-v18';");
     expect(swSrc).toContain("'./layouts.css?v=13'");
     expect(swSrc).toContain("'./topology-ascii.js?v=1'");
-    expect(swSrc).toContain("'./style.css?v=20'");
+    expect(swSrc).toContain("'./style.css?v=21'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
     expect(swSrc).toContain("'./app.js?v=38'");
@@ -596,8 +597,10 @@ describe('theme audit fixes', () => {
     expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.repo-meta[^}]*display: none/);
     expect(cssSrc).toMatch(/\[data-layout="minimal"\] \.repo-lang\s*\{[^}]*text-overflow: ellipsis/);
   });
-  it('admin tab row wraps on narrow viewports instead of clipping tail tabs', () => {
-    expect(styleSrc).toMatch(/@media \(max-width: 900px\)\s*\{\s*\.admin-tabs\s*\{\s*flex-wrap: wrap/);
+  it('admin tab row wraps unconditionally instead of clipping tail tabs; header controls wrap too', () => {
+    expect(styleSrc).toMatch(/\.admin-tabs\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(styleSrc).toMatch(/\.header-right\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(styleSrc).toMatch(/@media \(max-width: 520px\)[^]*\.hdr-label\s*\{\s*display: none/);
   });
 });
 

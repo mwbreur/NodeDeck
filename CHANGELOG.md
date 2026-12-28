@@ -28,6 +28,21 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   app.js ?v=37, sparkline.js ?v=2, sw VERSION nd-v12.
 
 ### Fixed
+- **Mobile header overflow + admin tab clipping** — audit-driven: at ≤520px
+  the `.header-right` control row (status pill, ⌘K, Board, alerts, Admin) ran
+  ~195px past the viewport in every layout preset, causing horizontal page
+  scroll; it now wraps (`flex-wrap: wrap`, right-aligned) and below 520px the
+  Board/Admin text labels drop to icon-only via new `.hdr-label` spans
+  (aria-labels preserved). Separately, the eleven-tab admin row (~1130px)
+  clipped its tail tabs off-screen behind the modal's `overflow:hidden` for
+  viewports between ~900 and ~1200px (the wrap guard only fired below 900px);
+  `.admin-tabs` now wraps unconditionally. The modal footer (note + Export /
+  Import / Reset / Save, ~500px) likewise wrapped instead of clipping the Save
+  button off-screen at phone width, and `.card-meta` wraps so bento tile metric
+  chips no longer hard-clip mid-text inside narrow cards. Cache: style.css
+  ?v=20→21, sw VERSION nd-v17→nd-v18; drift guards updated in tests/layouts.test.js.
+  Also removed two dead bindings flagged by eslint (`cycleRunning` in
+  server/scheduler.js, unused `AuthError` import in tests/atomic-auth.test.js).
 - **TUI banner box geometry** — the `NODEDECK · HOME LAB CONSOLE` frame no
   longer carries a ~20-space whitespace void: rows are built programmatically
   from the title (two spaces either side), so all three lines are always the

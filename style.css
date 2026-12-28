@@ -86,7 +86,9 @@ body {
     letter-spacing: -0.01em; font-size: 17px; color: var(--text);
 }
 .brand-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--faint); letter-spacing: 0.06em; text-transform: uppercase; }
-.header-right { display: flex; align-items: center; gap: 14px; }
+/* Wraps so the control row can never push past the viewport on phones —
+   below ~520px the text labels drop (see media query) and it stays tidy. */
+.header-right { display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex-wrap: wrap; }
 .header-status {
     display: inline-flex; align-items: center; gap: 9px;
     padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px;
@@ -175,7 +177,10 @@ body {
 .card-body { flex: 1; }
 .card-name { font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; color: var(--text); }
 .card-desc { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.5; }
-.card-meta { display: flex; align-items: center; gap: 10px; padding-top: 4px; border-top: 1px solid var(--border); margin-top: 2px; padding-top: 12px; }
+/* Wraps so a long metric chip (bento tile-metric) or ip-chip row can never
+   hard-clip inside narrow cards — the anchor's overflow:hidden used to cut
+   "Reachable · 19 ms" mid-text at phone widths. */
+.card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 4px; border-top: 1px solid var(--border); margin-top: 2px; padding-top: 12px; }
 .ip-chip {
     font-family: var(--font-mono); font-size: 11px; color: var(--thread);
     background: rgba(255,138,61,0.08); border: 0;
@@ -264,6 +269,14 @@ body {
     .stat { min-width: 84px; padding: 10px 12px; }
     .stat-num { font-size: 18px; }
     section { margin-top: 36px; }
+}
+
+/* Phone-width header: the control row cannot fit one line — tighten gaps and
+   drop the Board/Admin text labels so they stay icon-only (aria-labels intact). */
+@media (max-width: 520px) {
+    .header-right { gap: 8px; }
+    .hdr-label { display: none; }
+    .kiosk-open, .admin-open, .alerts-open { padding: 9px 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -488,12 +501,10 @@ body {
 .admin-head .admin-tag { font-family: var(--font-mono); font-size: 10px; color: var(--faint); border: 1px solid var(--border); padding: 3px 8px; border-radius: 999px; }
 .admin-close { background: none; border: 1px solid var(--border); color: var(--muted); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 15px; line-height: 1; }
 .admin-close:hover { color: var(--text); border-color: var(--border-strong); }
-.admin-tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-/* Narrow viewports: the ~840px nowrap tab row cannot fit — wrap onto extra
-   rows instead of clipping the tail tabs off-screen (chrome-level, all layouts). */
-@media (max-width: 900px) {
-  .admin-tabs { flex-wrap: wrap; }
-}
+.admin-tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; }
+/* The eleven-tab row measures ~1130px — it cannot fit the modal below roughly
+   a 1200px viewport. Wrap onto extra rows (unconditionally) instead of
+   clipping tail tabs off-screen behind the modal's overflow:hidden. */
 .admin-tab { background: none; border: none; color: var(--muted); font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .admin-tab.is-active { color: var(--text); border-bottom-color: var(--thread); }
 .admin-body { padding: 16px 20px; overflow-y: auto; flex: 1; min-height: 0; }
@@ -513,7 +524,9 @@ body {
 .admin-btn { background: linear-gradient(135deg, rgba(255, 138, 61, .18), rgba(167, 139, 250, .14)); border: 1px solid rgba(255, 138, 61, .4); color: var(--text); font: inherit; font-size: 13px; padding: 8px 16px; border-radius: 10px; cursor: pointer; }
 .admin-btn:hover { box-shadow: 0 0 18px rgba(255, 138, 61, .22); }
 .admin-btn.ghost { background: none; border-color: var(--border); color: var(--muted); }
-.admin-foot { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); flex-shrink: 0; }
+/* Wraps: the note + Export/Import/Reset/Save row (~500px) cannot fit a phone-
+   width modal — it wrapped onto rows instead of clipping Save off-screen. */
+.admin-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); flex-shrink: 0; }
 .admin-foot .spacer { flex: 1; }
 .admin-note { font-size: 11px; color: var(--faint); }
 .admin-repo { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .04); font-size: 13px; }
