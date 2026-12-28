@@ -249,9 +249,10 @@ describe('columns compatibility', () => {
        topology-ascii.js verbatim, purged via nd-v16 (SKILL §5). */
     /* Banner-fix pass bumped layouts.css ?v=12→13 and app.js ?v=37→38, purged via nd-v17. */
     /* Mobile-header + admin-tab wrap fix bumped style.css ?v=20→21, purged via nd-v18. */
-    expect(swSrc).toContain("var VERSION = 'nd-v18';");
+    /* ASCII-topo purity pass bumped topology-ascii.js ?v=1→2, purged via nd-v19. */
+    expect(swSrc).toContain("var VERSION = 'nd-v19';");
     expect(swSrc).toContain("'./layouts.css?v=13'");
-    expect(swSrc).toContain("'./topology-ascii.js?v=1'");
+    expect(swSrc).toContain("'./topology-ascii.js?v=2'");
     expect(swSrc).toContain("'./style.css?v=21'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
@@ -609,8 +610,12 @@ describe('terminal ascii topology', () => {
   it('module listens for layout events and honours reduced motion', () => {
     expect(asciiSrc).toContain("'nodedeck:layout'");
     expect(asciiSrc).toContain('prefers-reduced-motion');
-    expect(asciiSrc).toMatch(/█/);
-    expect(asciiSrc).toMatch(/▒/);
+    /* Grid purity: box-drawing/block glyphs carry non-canonical advances in
+       browser mono fonts and skew the grid columns; rendered glyphs must be
+       pure ASCII (+ - | # > <), like the banner fix (commit 6d87c01). */
+    const boxGlyphs = /[─│┌┐└┘├┤┬┴┼╌━║╔╗╚╝█▒░▓═]/;
+    expect(boxGlyphs.test(asciiSrc.replace(/\/\*[\s\S]*?\*\//g, '')), 'map module must render pure-ASCII glyphs').toBe(false);
+    expect(asciiSrc).toContain("'> outbound   < inbound");
   });
   it('terminal CSS hides the SVG map and styles the text grid + slab banner', () => {
     expect(cssSrc).toMatch(/\[data-layout="terminal"\] #topology-svg\s*\{\s*display: none/);
@@ -620,7 +625,7 @@ describe('terminal ascii topology', () => {
     expect(cssSrc).toMatch(/\[data-layout="terminal"\] \.section-eyebrow::before\s*\{\s*content: "\[ "/);
   });
   it('index.html ships the module before app.js and the allowlist carries it', () => {
-    const at = htmlSrc.indexOf('topology-ascii.js?v=1');
+    const at = htmlSrc.indexOf('topology-ascii.js?v=2');
     const appAt = htmlSrc.indexOf('app.js?v=38');
     expect(at, 'topology-ascii script missing').toBeGreaterThan(-1);
     expect(appAt).toBeGreaterThan(-1);

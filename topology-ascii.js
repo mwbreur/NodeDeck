@@ -2,12 +2,18 @@
  *
  * When data-layout="terminal" is active, the animated SVG topology inside
  * .topology-frame is replaced (CSS hides it) by a monospace text grid built
- * from box-drawing characters: bracket node boxes for WAN / pfSense / Juniper
- * EX4200 and the four LAN hosts, with animated block pulses travelling the
- * pfSense → switch → hosts tree (█ outbound, ▒ inbound). A slab-font ASCII
+ * from +, - and | characters: bracket node boxes for WAN / pfSense / Juniper
+ * EX4200 and the four LAN hosts, with animated arrow pulses travelling the
+ * pfSense → switch → hosts tree (> outbound, < inbound). A slab-font ASCII
  * banner lettering "NETWORK / TOPOLOGY" heads the section as aria-hidden
  * decoration; the real h2 stays screen-reader accessible (visually clipped
  * by terminal CSS). The map mirrors the SVG topology data in app.js.
+ *
+ * EVERY glyph here is plain ASCII (# - | + > < * /). Box-drawing and block
+ * glyphs (─ │ ┌ █ ▒ …) carry non-canonical advances in browser monospace
+ * fonts (~+0.34% in DejaVu Sans Mono vs letters/spaces), which skews grid
+ * columns and makes the connector lines unclean; ASCII advances are exact
+ * in every mono font, so corners meet and spines stay straight.
  *
  * Self-contained: runs once on load, listens for 'nodedeck:layout', tears
  * down cleanly when leaving the terminal preset. prefers-reduced-motion gets
@@ -20,17 +26,17 @@
 
   /* ---------- slab font: five-row block glyphs, letters joined by one column ---------- */
   var FONT = {
-    N: ['█   █', '██  █', '█ █ █', '█  ██', '█   █'],
-    E: ['████', '█   ', '████ ', '█   ', '████'],
-    T: ['█████', '  █  ', '  █  ', '  █  ', '  █  '],
-    W: ['█   █', '█   █', '█ █ █', '██ ██', '█   █'],
-    O: [' ███ ', '█   █', '█   █', '█   █', ' ███ '],
-    R: ['████ ', '█   █', '████ ', '█  █ ', '█   █'],
-    K: ['█  █ ', '█ █  ', '██   ', '█ █  ', '█  █ '],
-    Y: ['█   █', ' █ █ ', '  █  ', '  █  ', '  █  '],
-    P: ['████ ', '█   █', '████ ', '█    ', '█    '],
-    G: [' ███ ', '█    ', '█  ██', '█   █', ' ███ '],
-    L: ['█    ', '█    ', '█    ', '█    ', '█████']
+    N: ['#   #', '##  #', '# # #', '#  ##', '#   #'],
+    E: ['####', '#   ', '#### ', '#   ', '####'],
+    T: ['#####', '  #  ', '  #  ', '  #  ', '  #  '],
+    W: ['#   #', '#   #', '# # #', '## ##', '#   #'],
+    O: [' ### ', '#   #', '#   #', '#   #', ' ### '],
+    R: ['#### ', '#   #', '#### ', '#  # ', '#   #'],
+    K: ['#  # ', '# #  ', '##   ', '# #  ', '#  # '],
+    Y: ['#   #', ' # # ', '  #  ', '  #  ', '  #  '],
+    P: ['#### ', '#   #', '#### ', '#    ', '#    '],
+    G: [' ### ', '#    ', '#  ##', '#   #', ' ### '],
+    L: ['#    ', '#    ', '#    ', '#    ', '#####']
   };
 
   function slabWord(word) {
@@ -72,15 +78,16 @@
     return repeat(' ', left) + str + repeat(' ', pad - left);
   }
 
-  /* Box with top/bottom borders; `notch` draws ┴ at the spine column so a
-     connector can leave the bottom edge. */
+  /* Box with top/bottom borders; `notch` draws + at the spine column so a
+     connector can leave the bottom edge. Pure ASCII so the frame corners
+     land on canonical monospace columns. */
   function box(grid, cx, y, w, lines, notch) {
     var x0 = cx - Math.floor(w / 2);
-    put(grid, x0, y, '┌' + repeat('─', w - 2) + '┐');
-    for (var i = 0; i < lines.length; i++) put(grid, x0, y + 1 + i, '│' + center(lines[i], w - 2) + '│');
-    var bottom = '└' + repeat('─', w - 2) + '┘';
+    put(grid, x0, y, '+' + repeat('-', w - 2) + '+');
+    for (var i = 0; i < lines.length; i++) put(grid, x0, y + 1 + i, '|' + center(lines[i], w - 2) + '|');
+    var bottom = '+' + repeat('-', w - 2) + '+';
     if (notch && notch >= x0 + 1 && notch <= x0 + w - 2) {
-      bottom = bottom.substring(0, notch - x0) + '┴' + bottom.substring(notch - x0 + 1);
+      bottom = bottom.substring(0, notch - x0) + '+' + bottom.substring(notch - x0 + 1);
     }
     put(grid, x0, y + lines.length + 1, bottom);
   }
@@ -90,9 +97,9 @@
 
   /* ---------- topology data (mirrors the SVG map in app.js) ---------- */
   var HOSTS = [
-    { name: '[DOCKER HOST]', ip: '192.0.2.2', svc: ['AdGuard Home', 'Haven', 'Portainer', 'UniFi OS', 'Alpine Web', 'Whatsupdocker'], label: 'DNS·Docker' },
-    { name: '[TRUENAS]', ip: '192.0.2.5', svc: ['Home Assistant', 'Mattermost', 'Nginx Proxy', 'OpenCloud', 'Uptime Kuma', 'Vaultwarden'], label: 'HTTPS·Apps' },
-    { name: '[UNSLOTH]', ip: '192.0.2.8', svc: ['Unsloth Studio'], label: 'LAN·Studio' },
+    { name: '[DOCKER HOST]', ip: '192.0.2.2', svc: ['AdGuard Home', 'Haven', 'Portainer', 'UniFi OS', 'Alpine Web', 'Whatsupdocker'], label: 'DNS/Docker' },
+    { name: '[TRUENAS]', ip: '192.0.2.5', svc: ['Home Assistant', 'Mattermost', 'Nginx Proxy', 'OpenCloud', 'Uptime Kuma', 'Vaultwarden'], label: 'HTTPS/Apps' },
+    { name: '[UNSLOTH]', ip: '192.0.2.8', svc: ['Unsloth Studio'], label: 'LAN/Studio' },
     { name: '[SYNOLOGY]', ip: '192.0.2.9', svc: ['Synology NAS'], label: 'LAN' }
   ];
 
@@ -100,42 +107,44 @@
 
   function buildBase() {
     var grid = makeGrid(ROWS);
-    /* outer frame + title chip */
-    put(grid, 0, 0, '┌─[ NETMAP · TRAFFIC MONITOR ]' + repeat('─', COLS - 27) + '┐');
-    for (var y = 1; y < ROWS - 1; y++) { grid[y][0] = '│'; grid[y][COLS - 1] = '│'; }
-    put(grid, 0, ROWS - 1, '└' + repeat('─', COLS - 2) + '┘');
+    /* outer frame + title chip — lengths computed programmatically so the
+       corners always close exactly on column COLS - 1 */
+    var chip = '+-[ NETMAP / TRAFFIC MONITOR ]';
+    put(grid, 0, 0, chip + repeat('-', COLS - chip.length - 1) + '+');
+    for (var y = 1; y < ROWS - 1; y++) { grid[y][0] = '|'; grid[y][COLS - 1] = '|'; }
+    put(grid, 0, ROWS - 1, '+' + repeat('-', COLS - 2) + '+');
 
     /* WAN cloud */
     box(grid, CX, 2, 21, ['WAN / INTERNET'], CX);
-    vline(grid, CX, 5, 8, '│');
+    vline(grid, CX, 5, 8, '|');
     put(grid, CX + 2, 6, 'HTTPS');
 
     /* pfSense */
-    box(grid, CX, 9, 29, ['pfSense Firewall', '192.0.2.1 · Router/GW'], CX);
-    vline(grid, CX, 12, 15, '│');
-    put(grid, CX + 2, 13, 'DHCP·NAT');
+    box(grid, CX, 9, 29, ['pfSense Firewall', '192.0.2.1 - Router/GW'], CX);
+    vline(grid, CX, 12, 15, '|');
+    put(grid, CX + 2, 13, 'DHCP/NAT');
 
     /* Juniper switch */
-    box(grid, CX, 16, 35, ['Juniper EX4200', '192.0.2.6 · LAN core'], CX);
-    vline(grid, CX, 19, 21, '│');
+    box(grid, CX, 16, 35, ['Juniper EX4200', '192.0.2.6 - LAN core'], CX);
+    vline(grid, CX, 19, 21, '|');
 
     /* distribution bus + drops */
-    hline(grid, 22, HOST_CX[0], HOST_CX[3], '─');
-    grid[22][CX] = '┬';
-    HOST_CX.forEach(function (hx) { grid[22][hx] = '┬'; });
+    hline(grid, 22, HOST_CX[0], HOST_CX[3], '-');
+    grid[22][CX] = '+';
+    HOST_CX.forEach(function (hx) { grid[22][hx] = '+'; });
 
     /* host boxes */
     var top = 24;
     HOSTS.forEach(function (host, i) {
       var lines = [host.name, host.ip];
-      host.svc.forEach(function (s) { lines.push('· ' + s); });
+      host.svc.forEach(function (s) { lines.push('* ' + s); });
       box(grid, HOST_CX[i], top, HOST_W, lines, 0);
-      vline(grid, HOST_CX[i], 23, top - 1, '│');
+      vline(grid, HOST_CX[i], 23, top - 1, '|');
       put(grid, HOST_CX[i] + 2, 23, host.label);
     });
 
     /* legend line inside the frame */
-    put(grid, 2, ROWS - 2, '█ outbound   ▒ inbound   ─ verified link   [ ] node box');
+    put(grid, 2, ROWS - 2, '> outbound   < inbound   - verified link   [ ] node box');
     return grid.map(function (row) { return row.join(''); });
   }
 
@@ -192,7 +201,7 @@
     var rows = base.map(function (r) { return r.split(''); });
     pulses.forEach(function (p) {
       var pt = pointAlong(EDGES[p.edge].pts, p.t);
-      if (pt.y >= 0 && pt.y < ROWS && pt.x >= 0 && pt.x < COLS) rows[pt.y][pt.x] = p.dir > 0 ? '█' : '▒';
+      if (pt.y >= 0 && pt.y < ROWS && pt.x >= 0 && pt.x < COLS) rows[pt.y][pt.x] = p.dir > 0 ? '>' : '<';
     });
     var html = '';
     rows.forEach(function (cells, y) {
@@ -201,7 +210,7 @@
       var run = '';
       for (var x = 0; x < COLS; x++) {
         var ch = cells[x];
-        var cls = ch !== baseRow[x] ? (ch === '█' ? 'pa-out' : 'pa-back') : null;
+        var cls = ch !== baseRow[x] ? (ch === '>' ? 'pa-out' : 'pa-back') : null;
         if (cls !== runClass) {
           if (run) html += runClass ? '<span class="' + runClass + '">' + esc(run) + '</span>' : esc(run);
           run = '';
@@ -262,7 +271,7 @@
     if (!map) {
       map = document.createElement('pre');
       map.className = 'term-topo-map';
-      map.setAttribute('aria-label', 'Terminal ASCII network map: pfSense routes through the Juniper switch to four LAN hosts; block pulses show outbound and inbound traffic.');
+      map.setAttribute('aria-label', 'Terminal ASCII network map: pfSense routes through the Juniper switch to four LAN hosts; arrow pulses show outbound and inbound traffic.');
       frame.insertBefore(map, frame.firstChild);
     }
 

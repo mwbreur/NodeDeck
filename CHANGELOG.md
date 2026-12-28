@@ -28,6 +28,15 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
   app.js ?v=37, sparkline.js ?v=2, sw VERSION nd-v12.
 
 ### Fixed
+- **Terminal ASCII network map now renders clean lines** — the pure-ASCII
+  topology grid (`topology-ascii.js`) was built from box-drawing glyphs
+  (─│┌┐└┘┬┴) and block pulses (█▒), whose advances are non-canonical in
+  browser monospace fonts (~+0.34% wider than letters/spaces in DejaVu Sans
+  Mono), skewing grid columns so connector lines drifted row-over-row and
+  corners never met. The whole map — frame, node boxes, bus, spine, slab
+  lettering and traffic pulses (> outbound, < inbound) — is now plain ASCII
+  with programmatically computed border lengths, so every glyph lands on an
+  exact monospace column. `topology-ascii.js ?v=1→2`, cache purged via nd-v19.
 - **Mobile header overflow + admin tab clipping** — audit-driven: at ≤520px
   the `.header-right` control row (status pill, ⌘K, Board, alerts, Admin) ran
   ~195px past the viewport in every layout preset, causing horizontal page
