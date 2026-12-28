@@ -251,8 +251,23 @@ describe('columns compatibility', () => {
     /* Mobile-header + admin-tab wrap fix bumped style.css ?v=20→21, purged via nd-v18. */
     /* ASCII-topo purity pass bumped topology-ascii.js ?v=1→2, purged via nd-v19. */
     /* Figlet-Slant banner pass bumped topology-ascii.js ?v=2→3, purged via nd-v20. */
-    expect(swSrc).toContain("var VERSION = 'nd-v20';");
-    expect(swSrc).toContain("'./layouts.css?v=13'");
+    /* Hero-wordmark pass embedded the figlet Slant hero as .hero-ascii <pre>,
+       bumped layouts.css ?v=13→14, purged via nd-v21 (SKILL §5). */
+    expect(swSrc).toContain("var VERSION = 'nd-v21';");
+    expect(swSrc).toContain("'./layouts.css?v=14'");
+    /* hero wordmark contract: pre present, hidden by default, shown under terminal only */
+    expect(htmlSrc).toContain('<pre class="hero-ascii" aria-hidden="true">');
+    expect(cssSrc).toContain('.hero-ascii { display: none; }');
+    expect(cssSrc).toMatch(/\[data-layout="terminal"\] \.hero-ascii\s*\{\s*display: block/);
+    /* purity gate: every row exactly 78 canonical-ASCII chars (alignment lesson #77035) */
+    const m = htmlSrc.match(/<pre class="hero-ascii"[^>]*>\n([\s\S]*?)<\/pre>/);
+    expect(m).toBeTruthy();
+    /* closing tag rides the last art row: the text node is exactly the 12 padded rows,
+       the single newline after the opening tag is spec-stripped by browsers at paint */
+    const rows = m[1].split('\n');
+    expect(rows.length).toBe(12);
+    rows.forEach((r) => expect(r.length).toBe(78));
+    expect(rows.every((r) => [...r].every((c) => c.codePointAt(0) <= 126))).toBe(true);
     expect(swSrc).toContain("'./topology-ascii.js?v=3'");
     expect(swSrc).toContain("'./style.css?v=21'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");

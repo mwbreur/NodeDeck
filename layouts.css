@@ -790,3 +790,23 @@
 [data-layout="minimal"] .topo-node-rect { rx: 6; fill: none; stroke: rgba(255, 255, 255, 0.14); }
 [data-layout="minimal"] .topo-svc, [data-layout="minimal"] .topo-edge-label { display: none; } /* zen map shows names + edges only */
 [data-layout="minimal"] .topo-particle-out, [data-layout="minimal"] .topo-particle-back { opacity: 0.4; }
+/* HERO wordmark — figlet Slant lettering replaces the visible h1 under the TUI skin.
+   Pure ASCII glyphs (/ \ _ | . , ( ) space) keep canonical mono advances; all rows
+   padded to equal width (78 cols) so per-line rendered widths match exactly. */
+.hero-ascii { display: none; }
+[data-layout="terminal"] .hero-title {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; margin: -1px;
+}
+[data-layout="terminal"] .hero-ascii {
+  display: block;
+  font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas', monospace;
+  color: var(--green);
+  text-shadow: 0 0 14px rgba(51, 255, 102, 0.3);
+  font-size: clamp(6px, 2.1vw, 16px);
+  line-height: 1.12;
+  letter-spacing: 0;
+  white-space: pre;
+  overflow-x: auto;
+  margin: 0 0 18px;
+}
