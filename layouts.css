@@ -124,6 +124,12 @@
 @media (max-width: 620px) {
   [data-layout="bento"] .card { grid-column: 1 / -1; }
 }
+/* Bento's span rules above target every .card — including the GitHub repo
+   cards, which live in #repo-grid's own auto-fill tracks, NOT the 12-column
+   plane. Spanning past those tracks spawns implicit zero-width tracks that
+   burst the viewport (proof: bento@640 cards render 630px inside 589px).
+   Repo cards keep natural single-track placement inside #repo-grid. */
+[data-layout="bento"] #repo-grid .card { grid-column: auto; }
 
 /* ---- columns — Kanban flow grouped by host (P2 true grouping) ----
    app.js reshapes #card-grid into .column-group containers ("Gateway & Network",
@@ -217,6 +223,17 @@
   background: var(--panel);
   padding: 10px;
 }
+/* Panes are narrow columns inside a WIDE viewport: window-based clamps make
+   the hero title and nowrap section headings burst the column, and the pane's
+   overflow:auto then paints scrollbars beside the content. Scale type to the
+   column and let heading rows wrap inside panes. */
+[data-layout="multipane"] .hero-title { font-size: clamp(18px, 2.6vw, 32px); }
+[data-layout="multipane"] .section-head { flex-wrap: wrap; row-gap: 6px; }
+[data-layout="multipane"] .section-head h2 { white-space: normal; }
+/* The kicker's ±50px decorative rails hang past the narrow pane column and
+   paint an X scrollbar beside the hero. Decorative only — contain them. */
+[data-layout="multipane"] .hero-kicker::before,
+[data-layout="multipane"] .hero-kicker::after { display: none; }
 /* Pinned section header per pane (sticky inside the scrolling pane). */
 [data-layout="multipane"] .pane-head {
   position: sticky;
@@ -458,6 +475,17 @@
   white-space: pre;
   overflow-x: auto;
   color: var(--cyan);
+/* Box-drawing glyphs must stay full-cell in every fallback: name the
+     common system mono faces that carry them before generic monospace. */
+    font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas', monospace;
+}
+/* The 33-column ASCII frame cannot fit a 320px phone's content box (~288px):
+   scale the glyph advance so the frame always fits instead of painting an
+   X-scrollbar beside the header. 33 cols × ~0.6em must fit the padded box. */
+@media (max-width: 400px) {
+    [data-layout="terminal"] .term-header { font-size: calc((100vw - 32px) / 20); }
+}
+[data-layout="terminal"] .term-topo-banner { font-family: var(--font-mono); color: var(--green); text-shadow: 0 0 14px rgba(51, 255, 102, 0.35); white-space: pre; line-height: 1.05; margin: 0 0 16px; overflow-x: auto; overflow-y: hidden; }
   /* Box-drawing glyphs must stay full-cell in every fallback: name the
      common system mono faces that carry them before generic monospace. */
   font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas', monospace;

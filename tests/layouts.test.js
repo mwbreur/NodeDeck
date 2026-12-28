@@ -253,9 +253,11 @@ describe('columns compatibility', () => {
     /* Figlet-Slant banner pass bumped topology-ascii.js ?v=2→3, purged via nd-v20. */
     /* TUI full-skin pass re-skinned stats/console/headings/cards/downloads and
        fixed the hero-ascii scrollbar + CLI bottom overlap; bumped layouts.css
-       ?v=14→15 and app.js ?v=38→39, purged via nd-v22 (SKILL §5). */
-    expect(swSrc).toContain("var VERSION = 'nd-v22';");
-    expect(swSrc).toContain("'./layouts.css?v=15'");
+       ?v=14→15 and app.js ?v=38→39, purged via nd-v22 (SKILL §5).
+       Scrollbar-fix pass bumped style.css ?v=21→22 and layouts.css ?v=15→16,
+       purged via nd-v23. */
+    expect(swSrc).toContain("var VERSION = 'nd-v23';");
+    expect(swSrc).toContain("'./layouts.css?v=16'");
     /* hero wordmark contract: pre present, hidden by default, shown under terminal only */
     expect(htmlSrc).toContain('<pre class="hero-ascii" aria-hidden="true">');
     expect(cssSrc).toContain('.hero-ascii { display: none; }');
@@ -270,7 +272,7 @@ describe('columns compatibility', () => {
     rows.forEach((r) => expect(r.length).toBe(78));
     expect(rows.every((r) => [...r].every((c) => c.codePointAt(0) <= 126))).toBe(true);
     expect(swSrc).toContain("'./topology-ascii.js?v=3'");
-    expect(swSrc).toContain("'./style.css?v=21'");
+    expect(swSrc).toContain("'./style.css?v=22'");
     expect(swSrc).toContain("'./columns-groups.js?v=1'");
     expect(swSrc).toContain("'./sparkline.js?v=2'");
     expect(swSrc).toContain("'./app.js?v=39'");
