@@ -255,9 +255,10 @@ describe('columns compatibility', () => {
        fixed the hero-ascii scrollbar + CLI bottom overlap; bumped layouts.css
        ?v=14→15 and app.js ?v=38→39, purged via nd-v22 (SKILL §5).
        Scrollbar-fix pass bumped style.css ?v=21→22 and layouts.css ?v=15→16,
-       purged via nd-v23. */
-    expect(swSrc).toContain("var VERSION = 'nd-v23';");
-    expect(swSrc).toContain("'./layouts.css?v=16'");
+       purged via nd-v23. Font-metric-proof hardening bumped layouts.css
+       ?v=16→17, purged via nd-v24. */
+    expect(swSrc).toContain("var VERSION = 'nd-v24';");
+    expect(swSrc).toContain("'./layouts.css?v=17'");
     /* hero wordmark contract: pre present, hidden by default, shown under terminal only */
     expect(htmlSrc).toContain('<pre class="hero-ascii" aria-hidden="true">');
     expect(cssSrc).toContain('.hero-ascii { display: none; }');

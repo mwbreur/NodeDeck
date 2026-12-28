@@ -922,10 +922,14 @@
      padded column at every viewport (main padding 40px + hero inset up to 88px).
      clamp(6px, 2.1vw, ...) outgrew the container below ~780px and painted an
      overflow-x scrollbar beside the art; this formula always fits. */
-  font-size: min(16px, max(6px, calc((100vw - 128px) / 47)));
+  font-size: min(16px, max(6px, calc((100vw - 128px) / 50)));
   line-height: 1.12;
   letter-spacing: 0;
   white-space: pre;
-  overflow-x: auto;
+  /* Glyph-advance headroom: /50 budgets up to ~0.64em per col (nominal mono is
+     0.6em), so wider fallbacks (Menlo/DejaVu/system mono, zoom rounding) still
+     fit. overflow:hidden makes a painted scroll gutter beside the wordmark
+     structurally impossible regardless of the resolved font's metrics. */
+  overflow: hidden;
   margin: 0 0 18px;
 }
