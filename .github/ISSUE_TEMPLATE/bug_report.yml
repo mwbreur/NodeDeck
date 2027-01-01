@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in NodeDeck does not work as documented
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please redact secrets, tokens and internal
+        hostnames from logs and screenshots. Security problems go through
+        SECURITY.md, not a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: NodeDeck version
+      description: GHCR image tag (e.g. v1.1.6) or commit SHA
+      placeholder: v1.1.6
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run NodeDeck?
+      options:
+        - Pre-built GHCR image (docker run)
+        - Docker Compose from source
+        - Static mode (browser-only)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected, what you saw instead, and any error message (redacted).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Host OS/architecture and browser, e.g. "Debian 12 arm64, Firefox 140"
