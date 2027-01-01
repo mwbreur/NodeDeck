@@ -55,6 +55,12 @@ browser-only portal (no server, no accounts). See "Static mode" below.
 
 ## Quick start
 
+**Requirements:** Docker Engine (Compose v2 for Option B) on `linux/amd64` or
+`linux/arm64`. The Compose stack caps NodeDeck at 0.5 CPU / 256 MB RAM, so a
+Raspberry Pi-class box is enough. NodeDeck publishes on localhost only by
+default — put it behind a trusted reverse proxy with TLS for remote access,
+and never expose an unauthenticated instance to an untrusted network.
+
 ### Option A: Pre-built Docker image (GHCR)
 
 Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GitHub
@@ -75,6 +81,12 @@ docker run -d \
 
 Pin a specific release tag (e.g. `ghcr.io/mwbreur/nodedeck:v1.1.6`) for
 reproducible deployments.
+
+Then open <http://127.0.0.1:8097>. On first run the setup screen creates the
+admin account; sign in and configure your services. Your data (accounts,
+history, vault) lives in the `nodedeck-data` volume — back that volume up
+before upgrading or moving hosts (see
+[docs/DOCKER_SETUP.md](docs/DOCKER_SETUP.md)).
 
 ### Option B: Docker Compose (from source / with local LLM)
 
@@ -185,3 +197,18 @@ There is no build system. After changing `app.js`, bump the cache-buster in
   publish multi-arch images to GHCR after the release gate passes.
 - `main` — current NodeDeck: authenticated Docker control plane plus the static UI.
 - `legacy` — the pre-redesign portal, kept for reference.
+
+## Contributing
+
+Bug reports, feature ideas and pull requests are welcome — see
+[CONTRIBUTING.md](CONTRIBUTING.md) for the dev setup and the checks CI runs.
+Found a security problem? Please report it privately as described in
+[SECURITY.md](SECURITY.md), not in a public issue.
+
+## License
+
+NodeDeck is released under the [MIT License](LICENSE) — you may use, copy,
+modify and redistribute it, including commercially, as long as the copyright
+and permission notice stay in place. Third-party names, logos and brand
+icons shown in the dashboard (for example in `icons/`) remain the property
+of their respective owners and are not covered by the MIT grant.

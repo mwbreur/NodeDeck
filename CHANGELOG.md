@@ -10,6 +10,14 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
 ## [Unreleased]
 
 ### Added
+- **MIT license and community basics** — `LICENSE` (MIT, matching the
+  `license` field now in `package.json`), a License section in the README
+  (third-party brand icons/names stay with their owners), `CONTRIBUTING.md`,
+  `SECURITY.md` with a private reporting route, and issue/PR templates.
+  README quick start now states requirements up front and tells Option A
+  (GHCR) users where to go and what first-run setup does.
+
+### Added
 - **Terminal/TUI pure-ASCII network topology** — under `data-layout="terminal"`
   the animated SVG map is replaced by a monospace box-drawing grid rendered by
   the new `topology-ascii.js` (`?v=1`): bracket node boxes for WAN/pfSense/

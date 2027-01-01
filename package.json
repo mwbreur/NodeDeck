@@ -2,6 +2,7 @@
   "name": "nodedeck",
   "version": "1.1.6",
   "private": true,
+  "license": "MIT",
   "description": "NodeDeck — self-hosted control plane & dashboard for the homelab",
   "scripts": {
     "lint": "eslint .",
