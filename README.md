@@ -210,6 +210,10 @@ Bug reports, feature ideas and pull requests are welcome — see
 Found a security problem? Please report it privately as described in
 [SECURITY.md](SECURITY.md), not in a public issue.
 
+## Support
+
+NodeDeck is a hobby project and free to use. If it's useful in your homelab and you'd like to help cover the time and hosting behind it, you can [donate via PayPal](https://paypal.me/MichielBreur) — thank you.
+
 ## License
 
 NodeDeck is released under the [MIT License](LICENSE) — you may use, copy,
