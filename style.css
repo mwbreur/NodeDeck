@@ -95,6 +95,16 @@ body {
     background: var(--panel); font-size: 12px; letter-spacing: 0.08em;
     text-transform: uppercase; color: var(--muted);
 }
+/* Public GitHub Pages demo only (layout-guard.js sets data-demo on *.github.io);
+   never shown in a self-hosted deployment. */
+.demo-badge { display: none; }
+html[data-demo="true"] .demo-badge {
+    display: inline-flex; align-items: center;
+    padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--panel); font-family: var(--font-mono); font-size: 11px;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--violet);
+    white-space: nowrap;
+}
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 2.2s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1);} 50% { opacity: 0.55; transform: scale(0.82);} }
 .header-link { color: var(--muted); text-decoration: none; font-size: 13px; letter-spacing: 0.02em; transition: color .2s; }
