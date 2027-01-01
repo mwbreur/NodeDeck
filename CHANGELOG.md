@@ -10,6 +10,14 @@ multi-arch images to GHCR — see [docs/RELEASE.md](docs/RELEASE.md) and the
 ## [Unreleased]
 
 ### Added
+- **Version-drift guard + declared Node engine** — `scripts/check-docs.js`
+  now fails when `package-lock.json` root versions or the README's pinned
+  GHCR example tag disagree with `package.json`, and when `engines` /
+  `.nvmrc` / the Dockerfile base drift apart on Node major. `package.json`
+  declares `"engines": { "node": ">=22" }` and a `.nvmrc` (`22`) is added
+  for contributors. README reordered so the quick start comes before the
+  feature list, and the legacy static demo is labelled as a UI preview of
+  the old portal, not the Docker product.
 - **MIT license and community basics** — `LICENSE` (MIT, matching the
   `license` field now in `package.json`), a License section in the README
   (third-party brand icons/names stay with their owners), `CONTRIBUTING.md`,

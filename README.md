@@ -8,50 +8,10 @@ server-side (monitoring continues while the browser is closed), persists state
 in SQLite, and keeps integration secrets encrypted at rest. Accounts, roles,
 an audit log, backups/restore and kiosk mode ship in the box.
 
-**Live static demo:** <https://mwbreur.github.io/NodeDeck/> — the legacy
-browser-only portal (no server, no accounts). See "Static mode" below.
-
-![Portal admin editor](icons/admin-editor.png)
-
-## What you get (Docker platform)
-
-- **Server-side monitoring** — a background scheduler probes every configured
-  service over HTTP(S) and records bounded history, independent of open tabs.
-- **Accounts, roles and sessions** — first-run setup creates the admin account;
-  roles are `admin`, `operator` and `viewer`, enforced server-side.
-- **Credential vault** — admin-only, AES-256-GCM at rest, masked listings,
-  rotate/revoke/test; plaintext never leaves the server.
-- **Audit log** — admin-only page of authentication, vault, backup and restore
-  events with redacted details.
-- **Backups and restore** — consistent SQLite snapshots with checksum
-  manifests, scheduled or on demand, CLI tools, atomic restore with explicit
-  confirmation.
-- **Topology, discovery, actions and rules** — API namespaces for the network
-  map, opt-in allowlisted discovery, prepared/confirmed actions and event rules,
-  with a visual IF/THEN rule editor and automatic rule evaluation/notifications
-  (with allowlisted webhook destinations to prevent SSRF).
-- **Incidents and uptime reporting** — sustained-failure detection, acknowledgement,
-  assignment, annotations, resolution, uptime reports and CSV/JSON export.
-- **Diagnostics and self-test** — built-in self-test verifying backup integrity,
-  service config and schema health, with redacted export.
-- **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
-  displays.
-- **Dashboard UI** — service cards with live status, network topology diagram,
-  command palette, GitHub project cards and download links.
-- **Theme picker** — five complete dashboard looks plus an effects toggle in
-  **Admin → Theme**, sitting above the fine-grained colour studio. See
-  "Theme picker & effects" below.
-- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
-  read-only tools, deterministic proposal preview and server-verified approval
-  for changes/privileged tools, central redaction with a remote-disclosure gate,
-  hardware capacity reporting, rate limiting and redacted feedback. Runs against
-  an external OpenAI-compatible endpoint or a fully local model. See "AI
-  assistant & local LLM" below.
-- **Hardened container & supply chain** — multi-arch (`linux/amd64`,
-  `linux/arm64`) non-root, read-only container published to GHCR on every
-  release, built on a digest-pinned Alpine base with unused package managers
-  stripped, Trivy-scanned and accompanied by a CycloneDX SBOM
-  ([docs/RELEASE.md](docs/RELEASE.md)).
+**Try the UI in your browser (legacy static demo):** <https://mwbreur.github.io/NodeDeck/> — this is the old browser-only portal
+(no server, no accounts, no monitoring), kept as a UI preview. The product
+below is the Docker platform; run it with the quick start to see the real
+dashboard.
 
 ## Quick start
 
@@ -108,6 +68,51 @@ readiness; Docker's health check polls it.
 Full configuration reference, role matrix, secret-key handling, backup/restore
 walkthrough, upgrade and recovery procedures:
 [docs/DOCKER_SETUP.md](docs/DOCKER_SETUP.md).
+
+## What you get (Docker platform)
+
+![NodeDeck admin editor — service configuration UI](icons/admin-editor.png)
+
+*The built-in admin editor. A screenshot of the live dashboard itself is
+tracked in issue #119.*
+
+- **Server-side monitoring** — a background scheduler probes every configured
+  service over HTTP(S) and records bounded history, independent of open tabs.
+- **Accounts, roles and sessions** — first-run setup creates the admin account;
+  roles are `admin`, `operator` and `viewer`, enforced server-side.
+- **Credential vault** — admin-only, AES-256-GCM at rest, masked listings,
+  rotate/revoke/test; plaintext never leaves the server.
+- **Audit log** — admin-only page of authentication, vault, backup and restore
+  events with redacted details.
+- **Backups and restore** — consistent SQLite snapshots with checksum
+  manifests, scheduled or on demand, CLI tools, atomic restore with explicit
+  confirmation.
+- **Topology, discovery, actions and rules** — API namespaces for the network
+  map, opt-in allowlisted discovery, prepared/confirmed actions and event rules,
+  with a visual IF/THEN rule editor and automatic rule evaluation/notifications
+  (with allowlisted webhook destinations to prevent SSRF).
+- **Incidents and uptime reporting** — sustained-failure detection, acknowledgement,
+  assignment, annotations, resolution, uptime reports and CSV/JSON export.
+- **Diagnostics and self-test** — built-in self-test verifying backup integrity,
+  service config and schema health, with redacted export.
+- **Kiosk mode** — `NODEDECK_KIOSK=1` turns the whole API read-only for wall
+  displays.
+- **Dashboard UI** — service cards with live status, network topology diagram,
+  command palette, GitHub project cards and download links.
+- **Theme picker** — five complete dashboard looks plus an effects toggle in
+  **Admin → Theme**, sitting above the fine-grained colour studio. See
+  "Theme picker & effects" below.
+- **AI assistant** — streamlined assistant panel (**Admin → Assistant**) with
+  read-only tools, deterministic proposal preview and server-verified approval
+  for changes/privileged tools, central redaction with a remote-disclosure gate,
+  hardware capacity reporting, rate limiting and redacted feedback. Runs against
+  an external OpenAI-compatible endpoint or a fully local model. See "AI
+  assistant & local LLM" below.
+- **Hardened container & supply chain** — multi-arch (`linux/amd64`,
+  `linux/arm64`) non-root, read-only container published to GHCR on every
+  release, built on a digest-pinned Alpine base with unused package managers
+  stripped, Trivy-scanned and accompanied by a CycloneDX SBOM
+  ([docs/RELEASE.md](docs/RELEASE.md)).
 
 ## Theme picker & effects (Admin → Theme)
 

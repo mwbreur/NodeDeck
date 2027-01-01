@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "description": "NodeDeck — self-hosted control plane & dashboard for the homelab",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "lint": "eslint .",
     "test": "vitest run",
