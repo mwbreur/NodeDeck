@@ -22,6 +22,9 @@
 //  5. Dockerfile stays hardened: pinned base tag or digest, non-root USER, HEALTHCHECK.
 //  6. The deployment guide keeps the "never expose an unauthenticated
 //     instance to an untrusted network" warning.
+//  7. Version carriers agree (issue #120): package-lock.json root versions
+//     equal package.json, README's pinned GHCR example tag matches it, and
+//     the declared Node engine (engines + .nvmrc) matches the Dockerfile base.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -211,6 +214,39 @@ function checkSecurityWarning(docText, docName) {
     'the guide must warn against exposing an unauthenticated instance to an untrusted network');
 }
 
+// --- 7. Version carriers (issue #120) -----------------------------------------
+
+function checkVersionCarriers(pkgText, lockText, readmeText, nvmrcText, dockerfileText) {
+  let pkg; let lock;
+  try { pkg = JSON.parse(pkgText); } catch (e) { fail('version carriers', 'package.json is not valid JSON: ' + e.message); return; }
+  try { lock = JSON.parse(lockText); } catch (e) { fail('version carriers', 'package-lock.json is not valid JSON: ' + e.message); return; }
+
+  const version = pkg.version;
+  record('package.json declares a version', typeof version === 'string' && version.length > 0, '');
+  const lockRoot = lock.packages && lock.packages[''] ? lock.packages[''].version : undefined;
+  record('package-lock.json version matches package.json (' + version + ')',
+    lock.version === version && lockRoot === version,
+    'lockfile root version ' + lock.version + ' / packages[""] version ' + lockRoot +
+      ' != package.json version ' + version + ' — run `npm install --package-lock-only`');
+
+  const pinnedTags = [...readmeText.matchAll(/ghcr\.io\/mwbreur\/nodedeck:v([0-9][^\s`)]*)/g)].map((m) => m[1]);
+  record('README pinned GHCR tag matches package.json (' + version + ')',
+    pinnedTags.length > 0 && pinnedTags.every((t) => t === version),
+    pinnedTags.length === 0 ? 'no pinned ghcr.io/mwbreur/nodedeck:v… example found in README.md'
+      : 'README pins v' + pinnedTags.join(', v') + ' but package.json is ' + version);
+
+  const enginesNode = pkg.engines && pkg.engines.node;
+  const enginesMajor = typeof enginesNode === 'string' ? /^(?:>=|\^|~)?\s*(\d+)/.exec(enginesNode) : null;
+  const nvmrcMajor = /^v?(\d+)\s*$/m.exec(nvmrcText.trim());
+  const dockerMajor = /^FROM\s+node:(\d+)\./m.exec(dockerfileText);
+  record('Node engine declared and consistent (engines/.nvmrc/Dockerfile)',
+    Boolean(enginesMajor && nvmrcMajor && dockerMajor) &&
+      enginesMajor[1] === nvmrcMajor[1] && nvmrcMajor[1] === dockerMajor[1],
+    'engines.node=' + enginesNode + ', .nvmrc=' + nvmrcText.trim() +
+      ', Dockerfile base node:' + (dockerMajor ? dockerMajor[1] : '?') +
+      ' — keep all three on the same Node major');
+}
+
 function main(argv) {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log('usage: node scripts/check-docs.js   # static docs/compose consistency checks');
@@ -232,6 +268,8 @@ function main(argv) {
   checkCompose(composeText);
   checkDockerfile(dockerfileText);
   checkSecurityWarning(dockerSetup, 'docs/DOCKER_SETUP.md');
+  checkVersionCarriers(read('package.json'), read('package-lock.json'), readme,
+    read('.nvmrc'), dockerfileText);
 
   let failures = 0;
   for (const r of results) {

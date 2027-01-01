@@ -16,7 +16,8 @@ small, focused changes with a clear "why" are the easiest to review and merge.
 
 ## Development setup
 
-Requirements: Node.js 22 (the version CI and the Docker image use) and npm.
+Requirements: Node.js 22 (the version CI and the Docker image use; declared
+in `engines` and `.nvmrc`, so `nvm use` picks it) and npm.
 Docker is only needed to test the container/compose path.
 
 ```bash
